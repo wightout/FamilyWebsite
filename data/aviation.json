@@ -1,10 +1,10 @@
 {
-  "updated": "2026-12-06T07:00:00.000Z",
+  "updated": "2026-12-06T16:33:00.000Z",
   "airports": {
     "KPOC": {
       "name": "Brackett Field",
-      "metar": "METAR KPOC 060447Z 00000KT 10SM CLR 10/03 A3014 RMK LAST",
-      "metarTime": "2026-12-06T05:00:00.000Z",
+      "metar": "SPECI KPOC 061633Z 10007KT 10SM CLR 10/02 A3014",
+      "metarTime": "2026-12-06T16:33:00.000Z",
       "taf": "",
       "tafTime": ""
     },
@@ -17,8 +17,8 @@
     },
     "KRAL": {
       "name": "Riverside Municipal",
-      "metar": "METAR KRAL 060653Z AUTO 03006KT 10SM CLR 09/03 A3013 RMK AO2 SLP195 T00890033",
-      "metarTime": "2026-12-06T07:00:00.000Z",
+      "metar": "METAR KRAL 061553Z 06004KT 10SM CLR 09/02 A3014 RMK AO2 SLP197 T00940017",
+      "metarTime": "2026-12-06T16:00:00.000Z",
       "taf": "",
       "tafTime": ""
     }
