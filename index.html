@@ -41,7 +41,6 @@
     <nav class="site-nav" role="navigation" aria-label="Main navigation">
       <a href="#weather">METAR/TAF</a>
       <a href="#sun">Sun</a>
-      <a href="#winds">Winds Aloft</a>
       <a href="#airports">Airports</a>
       <a href="#events">Events</a>
       <a href="#logbook">Logbook</a>
@@ -60,7 +59,7 @@
     <section id="weather" class="section weather">
       <div class="section-heading">
         <h3>Local METAR &amp; TAF</h3>
-        <p>Simple, current reports for the airports you care about most.</p>
+        <p>The latest weather report (METAR) for each home field and the nearest forecast (TAF), read fresh from the source each time this page opens.</p>
       </div>
       <div class="wx-single">
         <div class="wx-select">
@@ -80,28 +79,35 @@
             <div class="wx-block-header">
               <p class="wx-label">METAR</p>
               <div class="wx-meta">
-                <span class="wx-age" id="wxMetarAge" aria-live="polite">Age: --</span>
-                <span class="wx-flag" id="wxMetarFlag" aria-hidden="true">FLAG</span>
+                <span class="wx-age" id="wxMetarAge"></span>
+                <span class="wx-flag" id="wxMetarFlag"></span>
               </div>
             </div>
-            <p class="wx-text" id="wxMetar">Loading latest METAR...</p>
+            <p class="wx-note" id="wxMetarNote" hidden></p>
+            <p class="wx-text" id="wxMetar">Loading the latest report...</p>
+            <p class="wx-note" id="wxMetarMsg" hidden></p>
+            <p class="sr-only" id="wxMetarStatus" role="status" aria-live="polite"></p>
           </div>
           <div class="wx-block" data-type="taf" data-status="loading">
             <div class="wx-block-header">
               <p class="wx-label">TAF</p>
               <div class="wx-meta">
-                <span class="wx-age" id="wxTafAge" aria-live="polite">Age: --</span>
-                <span class="wx-flag" id="wxTafFlag" aria-hidden="true">FLAG</span>
+                <span class="wx-age" id="wxTafAge"></span>
+                <span class="wx-flag" id="wxTafFlag"></span>
               </div>
             </div>
-            <p class="wx-text" id="wxTaf">Loading latest TAF...</p>
+            <p class="wx-note" id="wxTafNote" hidden></p>
+            <p class="wx-text" id="wxTaf">Loading the latest forecast...</p>
+            <p class="wx-note" id="wxTafMsg" hidden></p>
+            <p class="sr-only" id="wxTafStatus" role="status" aria-live="polite"></p>
           </div>
         </article>
       </div>
-      <div class="wx-decoded" id="wxDecoded"></div>
-      <p class="fineprint" id="wxUpdated">Last updated: — • Source: NOAA Aviation Weather Center
+      <div class="wx-decoded" id="wxDecoded" hidden></div>
+      <p class="fineprint" id="wxUpdated"><span id="wxUpdatedText">Last checked: not yet</span>
         <button class="wx-refresh-btn" id="wxRefresh" type="button" title="Refresh weather" aria-label="Refresh weather data">↻ Refresh</button>
       </p>
+      <p class="fineprint">Winds aloft: <a href="https://aviationweather.gov/gfa/#winds" target="_blank" rel="noopener">NOAA winds chart (opens in a new tab)</a></p>
     </section>
 
     <section id="sun" class="section sun-section">
@@ -112,36 +118,6 @@
       <div class="sun-grid" id="sunGrid">
         <p class="wx-text">Loading sun data…</p>
       </div>
-    </section>
-
-    <section id="winds" class="section winds-section">
-      <div class="section-heading">
-        <h3>Winds Aloft</h3>
-        <p>FB wind forecasts for the nearest reporting station — plan your altitude and route.</p>
-      </div>
-      <div class="winds-controls">
-        <div class="wx-select">
-          <label for="windsStation">Station</label>
-          <select id="windsStation">
-            <option value="ONT" selected>Ontario (ONT)</option>
-            <option value="WJF">Lancaster (WJF)</option>
-            <option value="SBA">Santa Barbara (SBA)</option>
-            <option value="SAN">San Diego (SAN)</option>
-          </select>
-        </div>
-        <div class="wx-select">
-          <label for="windsFcst">Forecast</label>
-          <select id="windsFcst">
-            <option value="06" selected>6 hour</option>
-            <option value="12">12 hour</option>
-            <option value="24">24 hour</option>
-          </select>
-        </div>
-      </div>
-      <div id="windsGrid" class="winds-grid">
-        <p class="wx-text">Loading winds aloft…</p>
-      </div>
-      <p class="fineprint" id="windsUpdated">Source: NOAA Aviation Weather Center — FB Winds</p>
     </section>
 
     <section class="hero">
@@ -337,12 +313,14 @@
     <div>
       <p class="footer-title">Velvet Runway</p>
       <p class="footer-sub">A family website inspired by the jet age.</p>
+      <p class="footer-sub">Weather reports come from NOAA and the National Weather Service, by way of the Iowa Environmental Mesonet at Iowa State University and api.weather.gov.</p>
     </div>
     <div class="footer-actions">
       <button class="ghost-cta" id="btnPrintLogbook">Print the Logbook</button>
       <button class="primary-cta" id="btnSendUpdate">Send an Update</button>
     </div>
   </footer>
+  <script src="js/core.js"></script>
   <script>
     let allEvents = [];
 
@@ -356,13 +334,13 @@
       KRAL: { name: "Riverside Municipal", lat: 33.9519, lng: -117.4451 }
     };
     const stations = Object.keys(airportData);
-    const NOAA_BASE = "https://aviationweather.gov/api/data";
-    const CORS_PROXIES = [
-      function(u) { return "https://api.codetabs.com/v1/proxy/?quest=" + encodeURIComponent(u); },
-      function(u) { return "https://corsproxy.io/?url=" + encodeURIComponent(u); }
-    ];
-    const STALE_THRESHOLDS = { metar: 60 * 60 * 1000, taf: 60 * 60 * 1000 };
     const REFRESH_INTERVAL = 5 * 60 * 1000;
+    const REQUEST_TIMEOUT = 8000;   // each weather report request
+    const TAF_TIMEOUT = 5000;       // each leg of the forecast chain (up to four legs)
+    const LOAD_LIMIT = 20000;       // a whole load is cut off here, whatever is still on its way
+    const RETRY_DELAY = 30000;      // one more try after a load where nothing answered
+    const NOAA_METAR = { href: "https://aviationweather.gov/data/metar/", text: "aviationweather.gov" };
+    const NOAA_TAF = { href: "https://aviationweather.gov/data/taf/", text: "aviationweather.gov" };
 
     const select = document.getElementById("airportSelect");
     const nameEl = document.getElementById("wxName");
@@ -371,295 +349,356 @@
     const tafEl = document.getElementById("wxTaf");
     const metarAgeEl = document.getElementById("wxMetarAge");
     const tafAgeEl = document.getElementById("wxTafAge");
+    const metarFlagEl = document.getElementById("wxMetarFlag");
+    const tafFlagEl = document.getElementById("wxTafFlag");
+    const metarNoteEl = document.getElementById("wxMetarNote");
+    const tafNoteEl = document.getElementById("wxTafNote");
+    const metarMsgEl = document.getElementById("wxMetarMsg");
+    const tafMsgEl = document.getElementById("wxTafMsg");
+    const metarSayEl = document.getElementById("wxMetarStatus");
+    const tafSayEl = document.getElementById("wxTafStatus");
     const metarBlock = metarEl?.closest(".wx-block");
     const tafBlock = tafEl?.closest(".wx-block");
-    const updatedEl = document.getElementById("wxUpdated");
+    const updatedTextEl = document.getElementById("wxUpdatedText");
     const decodedEl = document.getElementById("wxDecoded");
     const refreshBtn = document.getElementById("wxRefresh");
-    let weatherData = null;
 
-    function formatTime(v) {
-      if (!v) return "";
-      const d = new Date(v);
-      return Number.isNaN(d.getTime()) ? "" : d.toLocaleString();
-    }
+    // The weather rules live in js/core.js (tested with npm test). This script only fetches and paints.
+    const Core = window.VRCore;
+    const coreReady = !!Core && ["cardView", "tafView", "normalizeIem", "normalizeNws", "stationsNeedingNws",
+      "tafFromProduct", "tafAgeClass", "newestIemTafProduct", "newestNwsTafProduct", "formatAge",
+      "URLS", "STATIONS", "TAF_STATION"].every(function(k) { return Core[k] !== undefined; });
 
-    function parseTime(v) {
-      if (!v) return null;
-      if (typeof v === "number" && Number.isFinite(v)) return v > 1e12 ? v : v * 1000;
-      if (typeof v === "string") {
-        const p = Date.parse(v);
-        if (!Number.isNaN(p)) return p;
-        const n = Number(v);
-        if (Number.isFinite(n)) return n > 1e12 ? n : n * 1000;
-      }
-      return null;
-    }
-
-    function formatAge(ms) {
-      if (!Number.isFinite(ms) || ms < 0) return "--";
-      const m = Math.floor(ms / 60000);
-      if (m < 1) return "<1m";
-      const h = Math.floor(m / 60);
-      const r = m % 60;
-      if (h > 0) return r ? `${h}h ${r}m` : `${h}h`;
-      return `${r}m`;
-    }
+    // What the sources last told us. Each source keeps its last good answer until it gives a new one.
+    const wx = { iem: undefined, nws: {}, taf: undefined, metarReady: false, tafReady: false,
+                 nwsPending: new Set(), loading: false, checkedAt: null, finishedAt: 0,
+                 retried: false, retryTimer: null };
 
     function setStatus(block, status) { if (block) block.dataset.status = status; }
 
-    function updateBlock(type, block, ageEl, timeMs) {
-      if (!block) return;
-      if (Number.isFinite(timeMs)) block.dataset.timeMs = String(timeMs);
-      else delete block.dataset.timeMs;
-      const ageMs = Number.isFinite(timeMs) ? Date.now() - timeMs : null;
-      if (ageEl) ageEl.textContent = `Age: ${formatAge(ageMs)}`;
-      const thr = STALE_THRESHOLDS[type] || STALE_THRESHOLDS.metar;
-      setStatus(block, !Number.isFinite(ageMs) || ageMs > thr ? "stale" : "ok");
-    }
+    // Only touch the page when the words change, so the 15-second tick stays quiet.
+    function put(el, text) { if (el && el.textContent !== text) el.textContent = text; }
 
-    function updateAges() {
-      const now = Date.now();
-      [{ type: "metar", block: metarBlock, ageEl: metarAgeEl },
-       { type: "taf", block: tafBlock, ageEl: tafAgeEl }].forEach(({ type, block, ageEl }) => {
-        if (!block) return;
-        const t = Number(block.dataset.timeMs);
-        if (!Number.isFinite(t)) return;
-        const a = now - t;
-        if (ageEl) ageEl.textContent = `Age: ${formatAge(a)}`;
-        if (block.dataset.status !== "error") {
-          setStatus(block, a > (STALE_THRESHOLDS[type] || STALE_THRESHOLDS.metar) ? "stale" : "ok");
-        }
+    // Fill a line with words and links. Each part is a string or { href, text }.
+    function putLine(el, parts) {
+      if (!el) return;
+      const list = (parts || []).filter(Boolean);
+      const sig = JSON.stringify(list);
+      if (el.dataset.sig === sig) return;
+      el.dataset.sig = sig;
+      el.replaceChildren();
+      list.forEach(function(part) {
+        if (typeof part === "string") { el.appendChild(document.createTextNode(part)); return; }
+        const a = document.createElement("a");
+        a.href = part.href;
+        a.target = "_blank";
+        a.rel = "noopener";
+        a.textContent = part.text;
+        el.appendChild(a);
       });
+      el.hidden = list.length === 0;
     }
 
-    /* ---------- METAR decoder ---------- */
-    function decodeMetar(raw) {
-      if (!raw) return null;
-      const parts = raw.trim().split(/\s+/);
-      const decoded = {};
-      for (const p of parts) {
-        const windMatch = p.match(/^(\d{3}|VRB)(\d{2,3})(G(\d{2,3}))?KT$/);
-        if (windMatch) {
-          const dir = windMatch[1] === "VRB" ? "Variable" : `${windMatch[1]}°`;
-          decoded.wind = `${dir} at ${parseInt(windMatch[2], 10)} kt${windMatch[4] ? ` gusting ${parseInt(windMatch[4], 10)} kt` : ""}`;
-          if (windMatch[1] === "000" && windMatch[2] === "00") decoded.wind = "Calm";
-          continue;
-        }
-        if (/^\d{1,3}SM$/.test(p)) {
-          decoded.visibility = p.replace("SM", " SM");
-          continue;
-        }
-        const tempMatch = p.match(/^(M?\d{2})\/(M?\d{2})$/);
-        if (tempMatch) {
-          const parse = (s) => { const n = parseInt(s.replace("M", "-"), 10); return n; };
-          const tc = parse(tempMatch[1]);
-          const dc = parse(tempMatch[2]);
-          decoded.temp = `${tc}°C (${Math.round(tc * 9/5 + 32)}°F)`;
-          decoded.dewpoint = `${dc}°C (${Math.round(dc * 9/5 + 32)}°F)`;
-          continue;
-        }
-        if (/^A\d{4}$/.test(p)) {
-          const inhg = parseInt(p.slice(1), 10) / 100;
-          decoded.altimeter = `${inhg.toFixed(2)} inHg`;
-          continue;
-        }
-        const skyMatch = p.match(/^(FEW|SCT|BKN|OVC|CLR|SKC|CAVOK)(\d{3})?$/);
-        if (skyMatch) {
-          const labels = { FEW: "Few", SCT: "Scattered", BKN: "Broken", OVC: "Overcast", CLR: "Clear", SKC: "Clear", CAVOK: "Clear" };
-          const label = labels[skyMatch[1]] || skyMatch[1];
-          if (skyMatch[2]) {
-            const ft = parseInt(skyMatch[2], 10) * 100;
-            if (!decoded.clouds) decoded.clouds = [];
-            decoded.clouds.push(`${label} at ${ft.toLocaleString()} ft`);
-            if (!decoded.ceiling && (skyMatch[1] === "BKN" || skyMatch[1] === "OVC")) {
-              decoded.ceiling = `${ft.toLocaleString()} ft`;
-            }
-          } else {
-            decoded.clouds = [label];
-          }
-          continue;
-        }
-        const wxCodes = { RA: "Rain", SN: "Snow", DZ: "Drizzle", FG: "Fog", BR: "Mist", HZ: "Haze",
-          TS: "Thunderstorm", SH: "Showers", GR: "Hail", FZ: "Freezing", "": "" };
-        const wxMatch = p.match(/^([+-]?)(VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP)?(BR|FG|FU|VA|DU|SA|HZ|PY)?$/);
-        if (wxMatch && (wxMatch[3] || wxMatch[4] || wxMatch[5])) {
-          const intensity = wxMatch[1] === "+" ? "Heavy " : wxMatch[1] === "-" ? "Light " : "";
-          const parts2 = [wxMatch[3], wxMatch[4], wxMatch[5]].filter(Boolean).map(c => wxCodes[c] || c);
-          if (parts2.length) decoded.weather = intensity + parts2.join(" ");
-        }
-      }
-      return Object.keys(decoded).length ? decoded : null;
+    // Speak to screen readers only when the state changes, never on a tick.
+    function say(el, key, text) {
+      if (!el || el.dataset.key === key) return;
+      el.dataset.key = key;
+      el.textContent = text;
     }
 
-    function renderDecoded(code) {
+    function lineText(parts) {
+      return parts.map(function(p) { return typeof p === "string" ? p : p.text; }).join("");
+    }
+
+    function zulu(ms) {
+      const d = new Date(ms);
+      return String(d.getUTCHours()).padStart(2, "0") + String(d.getUTCMinutes()).padStart(2, "0") + "Z";
+    }
+    function localTime(ms) {
+      return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+    }
+    function localDayTime(ms) {
+      return new Date(ms).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+    }
+    function formatTime(ms) { return zulu(ms) + " (" + localTime(ms) + ")"; }
+    function shortDate(ms) {
+      const d = new Date(ms);
+      const opts = { month: "short", day: "numeric", timeZone: "UTC" };
+      if (d.getUTCFullYear() !== new Date().getUTCFullYear()) opts.year = "numeric";
+      return d.toLocaleDateString("en-US", opts);
+    }
+
+    /* ---------- Decoded summary strip ---------- */
+    function decodedItem(label, value, extraClass) {
+      const item = document.createElement("span");
+      item.className = "decoded-item" + (extraClass ? " " + extraClass : "");
+      const strong = document.createElement("strong");
+      strong.textContent = label;
+      item.appendChild(strong);
+      if (value) item.appendChild(document.createTextNode(" " + value));
+      return item;
+    }
+
+    function paintStrip(view) {
       if (!decodedEl) return;
-      if (!weatherData?.airports?.[code]?.metar) {
-        decodedEl.innerHTML = "";
-        return;
+      const d = view && view.strip !== "hidden" ? view.decoded : null;
+      const sig = d ? [view.strip, view.stripLabel, view.chipAllowed, view.raw].join("|") : "";
+      if (decodedEl.dataset.sig === sig) return;
+      decodedEl.dataset.sig = sig;
+      decodedEl.replaceChildren();
+      decodedEl.hidden = !d;
+      if (!d) { delete decodedEl.dataset.dim; return; }
+      const dim = view.strip === "dimmed";
+      if (dim) decodedEl.dataset.dim = "true"; else delete decodedEl.dataset.dim;
+      const label = dim ? (view.stripLabel ? view.stripLabel + ", not current" : "Not current") : view.stripLabel;
+      if (label) {
+        const p = document.createElement("p");
+        p.className = "decoded-label";
+        p.textContent = label;
+        decodedEl.appendChild(p);
       }
-      const d = decodeMetar(weatherData.airports[code].metar);
-      if (!d) { decodedEl.innerHTML = ""; return; }
-      const items = [];
-      if (d.wind) items.push(`<span class="decoded-item"><strong>Wind</strong> ${escHtml(d.wind)}</span>`);
-      if (d.visibility) items.push(`<span class="decoded-item"><strong>Vis</strong> ${escHtml(d.visibility)}</span>`);
-      if (d.ceiling) items.push(`<span class="decoded-item"><strong>Ceiling</strong> ${escHtml(d.ceiling)}</span>`);
-      else if (d.clouds) items.push(`<span class="decoded-item"><strong>Sky</strong> ${escHtml(d.clouds[0])}</span>`);
-      if (d.temp) items.push(`<span class="decoded-item"><strong>Temp</strong> ${escHtml(d.temp)}</span>`);
-      if (d.altimeter) items.push(`<span class="decoded-item"><strong>Altimeter</strong> ${escHtml(d.altimeter)}</span>`);
-      if (d.weather) items.push(`<span class="decoded-item"><strong>Wx</strong> ${escHtml(d.weather)}</span>`);
-      // Flight category
-      const vis = d.visibility ? parseFloat(d.visibility) : 99;
-      const ceil = d.ceiling ? parseInt(d.ceiling.replace(/,/g, ""), 10) : 99999;
-      let cat = "VFR", catClass = "cat-vfr";
-      if (vis < 1 || ceil < 500) { cat = "LIFR"; catClass = "cat-lifr"; }
-      else if (vis < 3 || ceil < 1000) { cat = "IFR"; catClass = "cat-ifr"; }
-      else if (vis <= 5 || ceil <= 3000) { cat = "MVFR"; catClass = "cat-mvfr"; }
-      items.unshift(`<span class="decoded-item flight-cat ${catClass}"><strong>${cat}</strong></span>`);
-      decodedEl.innerHTML = items.join("");
+      // No flight category chip unless the report is current, is this airport's own, and could be read.
+      if (view.chipAllowed && d.category) {
+        decodedEl.appendChild(decodedItem(d.category, "", "flight-cat cat-" + d.category.toLowerCase()));
+      }
+      if (d.wind) decodedEl.appendChild(decodedItem("Wind", d.wind));
+      if (d.visibility) decodedEl.appendChild(decodedItem("Vis", d.visibility));
+      if (d.ceiling) decodedEl.appendChild(decodedItem("Ceiling", d.ceiling));
+      else if (d.clouds) decodedEl.appendChild(decodedItem("Sky", d.clouds[0]));
+      if (d.temp) decodedEl.appendChild(decodedItem("Temp", d.temp));
+      if (d.altimeter) decodedEl.appendChild(decodedItem("Altimeter", d.altimeter));
+      if (d.weather) decodedEl.appendChild(decodedItem("Wx", d.weather));
     }
 
-    function renderWeather(code) {
+    /* ---------- METAR block ---------- */
+    function paintMetar() {
+      const code = select.value;
       const info = airportData[code] || { name: code };
-      nameEl.textContent = info.name;
-      identEl.textContent = code;
+      const short = info.name.split(" ")[0];
+      put(nameEl, info.name);
+      put(identEl, code);
 
-      if (!weatherData?.airports?.[code]) {
-        metarEl.textContent = "Unable to load METAR.";
-        tafEl.textContent = "Unable to load TAF.";
+      if (!coreReady) {
         setStatus(metarBlock, "error");
-        setStatus(tafBlock, "error");
-        renderDecoded(code);
+        put(metarFlagEl, "NO DATA");
+        put(metarAgeEl, "");
+        putLine(metarNoteEl, []);
+        put(metarEl, "");
+        metarEl.hidden = true;
+        putLine(metarMsgEl, ["The weather module did not load. Reload the page."]);
+        say(metarSayEl, "module", "The weather module did not load. Reload the page.");
+        paintStrip(null);
+        return;
+      }
+      // Still waiting on the first answer for this airport (or its stand-in) from the backup source:
+      // keep saying Loading instead of "no report".
+      const backup = Core.STATIONS[code] && Core.STATIONS[code].standIn;
+      const waitingOn = function(icao) { return wx.nwsPending.has(icao) && wx.nws[icao] === undefined; };
+      const view = wx.metarReady ? Core.cardView({ station: code, iem: wx.iem, nws: wx.nws, now: Date.now() }) : null;
+      if (!view || (!view.raw && (waitingOn(code) || (backup && waitingOn(backup.icao))))) {
+        setStatus(metarBlock, "loading");
+        put(metarFlagEl, "");
+        put(metarAgeEl, "");
+        putLine(metarNoteEl, []);
+        put(metarEl, "Loading the latest report...");
+        metarEl.hidden = false;
+        putLine(metarMsgEl, []);
+        say(metarSayEl, "loading", "Loading the latest report.");
+        paintStrip(null);
         return;
       }
 
-      const wx = weatherData.airports[code];
-      const metarTimeMs = parseTime(wx.metarTime);
-      const tafTimeMs = parseTime(wx.tafTime);
-      const metarTime = formatTime(wx.metarTime);
-      const tafTime = formatTime(wx.tafTime);
+      const standIn = view.standIn;
+      setStatus(metarBlock, view.status);
+      put(metarFlagEl, view.flag);
+      put(metarAgeEl, view.ageMs === null ? "" : "Age: " + Core.formatAge(view.ageMs));
+      putLine(metarNoteEl, standIn
+        ? ["Showing " + standIn.name + " (" + standIn.icao + "), about " + standIn.miles + " miles " + standIn.direction +
+           ". " + short + "'s own station is not reporting."]
+        : []);
+      put(metarEl, view.raw || "");
+      metarEl.hidden = !view.raw;
 
-      metarEl.textContent = wx.metar
-        ? `${wx.metar}${metarTime ? ` (${metarTime})` : ""}`
-        : "No METAR available.";
-      tafEl.textContent = wx.taf
-        ? `${wx.taf}${tafTime ? ` (${tafTime})` : ""}`
-        : "No TAF available.";
-      updateBlock("metar", metarBlock, metarAgeEl, metarTimeMs);
-      updateBlock("taf", tafBlock, tafAgeEl, tafTimeMs);
-      renderDecoded(code);
-    }
-
-    /* ---------- Live NOAA fetch ---------- */
-    function fetchWithTimeout(url, ms) {
-      ms = ms || 8000;
-      var ctrl = new AbortController();
-      var id = setTimeout(function() { ctrl.abort(); }, ms);
-      return fetch(url, { signal: ctrl.signal }).finally(function() { clearTimeout(id); });
-    }
-
-    async function fetchViaProxy(url) {
-      for (var i = 0; i < CORS_PROXIES.length; i++) {
-        var proxied = CORS_PROXIES[i](url);
-        try {
-          var r = await fetchWithTimeout(proxied);
-          if (r.ok || r.status === 400) return r;
-        } catch (err) {
-          console.warn("Proxy " + i + " failed for " + url + ":", err.message);
+      let line;
+      let spoken;
+      if (view.raw) {
+        line = ["Reported " + formatTime(view.timeMs) + ". Source: " + view.sourceName + "."];
+        if (view.message === "old") {
+          line.push(view.source === "nws"
+            ? " This is from the backup source, which runs an hour or more behind."
+            : " Some airports only report while their control tower is open.");
         }
-      }
-      throw new Error("All CORS proxies failed for " + url);
-    }
-
-    async function fetchNoaaJson(url) {
-      try {
-        var r = await fetchViaProxy(url);
-        var text = await r.text();
-        if (!text) return [];
-        return JSON.parse(text);
-      } catch (err) {
-        console.warn("NOAA fetch failed for " + url + ":", err.message);
-        return [];
-      }
-    }
-
-    async function loadWeatherLive() {
-      const ids = stations.join(",");
-      const [metars, tafs] = await Promise.all([
-        fetchNoaaJson(`${NOAA_BASE}/metar?ids=${ids}&format=json`),
-        fetchNoaaJson(`${NOAA_BASE}/taf?ids=${ids}&format=json`)
-      ]);
-      if (!metars.length && !tafs.length) throw new Error("No live data returned");
-
-      const metarById = Object.fromEntries(
-        metars.map(m => [m.icaoId, { raw: m.rawOb || "", time: m.reportTime || m.obsTime || "" }])
-      );
-      const tafById = Object.fromEntries(
-        tafs.map(t => [t.icaoId, { raw: t.rawTAF || "", time: t.issueTime || "" }])
-      );
-
-      const airports = {};
-      for (const code of stations) {
-        airports[code] = {
-          name: airportData[code].name,
-          metar: metarById[code]?.raw || "",
-          metarTime: metarById[code]?.time || "",
-          taf: tafById[code]?.raw || "",
-          tafTime: tafById[code]?.time || ""
-        };
-      }
-
-      const times = Object.values(airports).flatMap(a => [a.metarTime, a.tafTime]).filter(Boolean);
-      const latest = times.map(t => new Date(t).getTime()).filter(t => !Number.isNaN(t)).sort((a, b) => b - a)[0];
-
-      weatherData = {
-        updated: latest ? new Date(latest).toISOString() : new Date().toISOString(),
-        airports
-      };
-    }
-
-    async function loadWeatherStatic() {
-      const r = await fetch("data/aviation.json", { cache: "no-store" });
-      if (!r.ok) throw new Error("Static weather data missing");
-      weatherData = await r.json();
-    }
-
-    async function loadWeather(tryLive) {
-      refreshBtn.classList.add("spinning");
-      var source = "cache";
-
-      if (tryLive) {
-        try {
-          await loadWeatherLive();
-          source = "live";
-        } catch (err) {
-          console.warn("Live weather fetch failed:", err);
-        }
-      }
-
-      if (source !== "live") {
-        try {
-          await loadWeatherStatic();
-          source = "cache";
-        } catch (err2) {
-          console.error("Static weather cache also failed:", err2);
-          source = "error";
-        }
-      }
-      refreshBtn.classList.remove("spinning");
-
-      var btn = refreshBtn.outerHTML;
-      var noaaLink = '<a href="https://aviationweather.gov/data/metar/" target="_blank" rel="noopener">NOAA Aviation Weather Center</a>';
-      if (source === "error" || !weatherData?.updated) {
-        updatedEl.innerHTML = 'Last updated: unavailable <span class="wx-source-note">(all sources failed)</span> \u2022 Source: ' + noaaLink + ' ' + btn;
-      } else if (source === "live") {
-        updatedEl.innerHTML = 'Last updated: ' + escHtml(formatTime(weatherData.updated)) + ' <span class="wx-source-note" style="color:var(--teal)">(live)</span> \u2022 Source: ' + noaaLink + ' ' + btn;
+        spoken = info.name + ": " + (standIn ? "showing " + standIn.name + ". " : "") +
+          (view.status === "stale" ? "The report is old." : "Current report.");
       } else {
-        updatedEl.innerHTML = 'Last updated: ' + escHtml(formatTime(weatherData.updated)) + ' \u2022 Source: ' + noaaLink + ' ' + btn;
+        if (view.message === "none-last") line = ["No current report. Last one: " + shortDate(view.lastTimeMs) + ". Check ", NOAA_METAR, "."];
+        else if (view.message === "none-unreadable") line = ["No current report. The time of the last one could not be read. Check ", NOAA_METAR, "."];
+        else if (view.message === "none-empty") line = ["No current report. Check ", NOAA_METAR, "."];
+        else if (view.message === "standin-unavailable" && backup) {
+          line = [short + "'s station is not reporting and the " + backup.name.split(" ")[0] + " report is unavailable. Check ", NOAA_METAR, "."];
+        } else line = ["The weather sources are not answering. Try Refresh, or check ", NOAA_METAR, "."];
+        spoken = info.name + ": " + lineText(line);
       }
-      // re-bind after innerHTML replace
-      document.getElementById("wxRefresh").addEventListener("click", function() { loadWeather(true); });
-      renderWeather(select.value);
+      putLine(metarMsgEl, line);
+      say(metarSayEl, [code, view.state, view.status, view.message].join(":"), spoken);
+      paintStrip(view);
+    }
+
+    /* ---------- TAF block ---------- */
+    function paintTaf() {
+      if (!coreReady) {
+        setStatus(tafBlock, "error");
+        put(tafFlagEl, "NO DATA");
+        put(tafAgeEl, "");
+        putLine(tafNoteEl, []);
+        put(tafEl, "");
+        tafEl.hidden = true;
+        putLine(tafMsgEl, ["The weather module did not load. Reload the page."]);
+        return;
+      }
+      const station = Core.STATIONS[Core.TAF_STATION];
+      const short = station.name.split(" ")[0];
+      putLine(tafNoteEl, ["Nearest forecast (TAF): " + station.name + " (" + station.icao + ")"]);
+      if (!wx.tafReady) {
+        setStatus(tafBlock, "loading");
+        put(tafFlagEl, "");
+        put(tafAgeEl, "");
+        put(tafEl, "Loading the latest forecast...");
+        tafEl.hidden = false;
+        putLine(tafMsgEl, []);
+        return;
+      }
+
+      const view = Core.tafView({ taf: wx.taf, now: Date.now() });
+      setStatus(tafBlock, view.status);
+      put(tafFlagEl, view.flag);
+      put(tafAgeEl, view.text && view.issueMs !== null ? "Age: " + Core.formatAge(Date.now() - view.issueMs) : "");
+      put(tafEl, view.text || "");
+      tafEl.hidden = !view.text;
+
+      let line;
+      if (view.state === "taf-current") {
+        line = ["Valid until " + zulu(view.validUntilMs) + " (" + localDayTime(view.validUntilMs) + "). Source: " + view.sourceName + "."];
+        say(tafSayEl, view.state, short + " forecast: current.");
+      } else {
+        if (view.state === "taf-expired") line = ["The last " + short + " forecast has expired. Check ", NOAA_TAF, "."];
+        else line = [short + " forecast unavailable. Check ", NOAA_TAF, "."];
+        say(tafSayEl, view.state, lineText(line));
+      }
+      putLine(tafMsgEl, line);
+    }
+
+    function paintUpdated() {
+      const when = wx.checkedAt ? localTime(wx.checkedAt) : (wx.finishedAt ? "no answer yet" : "not yet");
+      putLine(updatedTextEl, [
+        "Last checked: " + when + " • Reports from the Iowa State Mesonet and the National Weather Service • Official site: ",
+        { href: NOAA_METAR.href, text: "NOAA Aviation Weather Center" }
+      ]);
+    }
+
+    function paintWeather() {
+      paintMetar();
+      paintTaf();
+      paintUpdated();
+    }
+
+    /* ---------- Fetching ---------- */
+    // One plain GET, no extra headers. The timeout covers the body too, and the whole load can be
+    // cut off through loadSignal. Any failure comes back as null.
+    async function fetchBody(url, kind, ms, loadSignal) {
+      if (loadSignal && loadSignal.aborted) return null;
+      const ctrl = new AbortController();
+      const stop = function() { ctrl.abort(); };
+      const timer = setTimeout(stop, ms);
+      if (loadSignal) loadSignal.addEventListener("abort", stop);
+      try {
+        const r = await fetch(url, { signal: ctrl.signal });
+        if (!r.ok) return null;
+        return kind === "text" ? await r.text() : await r.json();
+      } catch (err) {
+        return null;
+      } finally {
+        clearTimeout(timer);
+        if (loadSignal) loadSignal.removeEventListener("abort", stop);
+      }
+    }
+
+    // A source's last good answer stays until it gives a new one.
+    function keep(previous, next) { return next.ok || !previous ? next : previous; }
+
+    // The forecast: Iowa State first, the Weather Service if that fails or has only an expired one.
+    async function fetchTaf(loadSignal) {
+      const icao = Core.TAF_STATION;
+      const get = function(url, kind) { return fetchBody(url, kind, TAF_TIMEOUT, loadSignal); };
+      let first = { ok: false };
+      const iemPick = Core.newestIemTafProduct(await get(Core.URLS.iemTafList(icao), "json"));
+      if (iemPick) {
+        first = Core.tafFromProduct(await get(Core.URLS.iemProductText(iemPick.productId), "text"), icao, iemPick.issueMs, "iem");
+        if (first.ok && Core.tafAgeClass(first.validUntilMs, Date.now()) === "current") return first;
+      }
+      const nwsPick = Core.newestNwsTafProduct(await get(Core.URLS.nwsTafList(icao), "json"));
+      if (nwsPick) {
+        const body = await get(Core.URLS.nwsProduct(nwsPick.id), "json");
+        const second = Core.tafFromProduct(body && body.productText, icao, nwsPick.issueMs, "nws");
+        if (second.ok) return second;
+      }
+      return first;
+    }
+
+    // One load at a time. The reports and the forecast are fetched side by side, each block paints
+    // as its answers arrive, and the whole load is cut off at LOAD_LIMIT so Refresh is never stuck.
+    async function loadWeather() {
+      if (!coreReady || wx.loading) return;
+      wx.loading = true;
+      clearTimeout(wx.retryTimer);
+      refreshBtn.classList.add("spinning");
+      let answered = false;
+      const load = new AbortController();
+      const limit = setTimeout(function() { load.abort(); }, LOAD_LIMIT);
+
+      const tafWork = fetchTaf(load.signal).then(function(taf) {
+        wx.taf = keep(wx.taf, taf);
+        wx.tafReady = true;
+        paintTaf();
+      });
+
+      const metarWork = (async function() {
+        const iem = Core.normalizeIem(await fetchBody(Core.URLS.iemCurrents(), "json", REQUEST_TIMEOUT, load.signal));
+        if (iem.ok) answered = true;
+        wx.iem = keep(wx.iem, iem);
+        // Airports with nothing current from Iowa State go to the backup. Everything else paints now.
+        const need = Core.stationsNeedingNws(wx.iem, Date.now());
+        wx.nwsPending = new Set(need);
+        wx.metarReady = true;
+        paintMetar();
+        await Promise.all(need.map(async function(icao) {
+          const reply = Core.normalizeNws(await fetchBody(Core.URLS.nwsObservations(icao), "json", REQUEST_TIMEOUT, load.signal));
+          if (reply.ok) answered = true;
+          wx.nws[icao] = keep(wx.nws[icao], reply);
+          wx.nwsPending.delete(icao);
+          paintMetar();
+        }));
+      })();
+
+      // allSettled: one side failing must never end the load while the other is still writing.
+      const results = await Promise.allSettled([tafWork, metarWork]);
+      results.forEach(function(r) { if (r.status === "rejected") console.warn("Weather load problem:", r.reason); });
+      clearTimeout(limit);
+      wx.nwsPending = new Set();
+      wx.metarReady = true;
+      wx.tafReady = true;
+      wx.finishedAt = Date.now();
+      if (answered) {
+        wx.checkedAt = wx.finishedAt;
+        wx.retried = false;
+      } else if (!wx.retried) {
+        // No signal, most likely. Try once more shortly instead of waiting for the 5-minute timer.
+        wx.retried = true;
+        wx.retryTimer = setTimeout(loadWeather, RETRY_DELAY);
+      }
+      wx.loading = false;
+      refreshBtn.classList.remove("spinning");
+      paintWeather();
     }
 
     /* ---------- Sunrise / Sunset ---------- */
@@ -829,218 +868,26 @@
       }
     }
 
-    /* ---------- Winds Aloft (FB Winds) ---------- */
-    const WINDS_ALTITUDES = ["3000", "6000", "9000", "12000", "18000", "24000"];
-    const windsStationSel = document.getElementById("windsStation");
-    const windsFcstSel = document.getElementById("windsFcst");
-    const windsGrid = document.getElementById("windsGrid");
-    const windsUpdated = document.getElementById("windsUpdated");
-
-    function parseWindEntry(entry) {
-      if (!entry || entry.trim() === "" || entry.trim() === "----") return null;
-      const s = entry.trim();
-      // "9900" = light and variable
-      if (s === "9900") return { dir: "L&V", speed: "<5", temp: null };
-      // "990004" = light and variable with temp
-      if (s.startsWith("99")) {
-        const temp = s.length > 4 ? parseInt(s.slice(4), 10) : null;
-        const sign = s.length > 4 && s[4] !== "-" && s[4] !== "+" ? "+" : "";
-        return { dir: "L&V", speed: "<5", temp: temp !== null ? `${sign}${temp}°C` : null };
-      }
-      // Standard: DDSSTT or DDSS+TT or DDSS-TT
-      const dir = parseInt(s.slice(0, 2), 10) * 10;
-      let speed = parseInt(s.slice(2, 4), 10);
-      let windDir = dir;
-      // If direction >= 51, subtract 50 from direction and add 100 to speed
-      if (parseInt(s.slice(0, 2), 10) >= 51) {
-        windDir = (parseInt(s.slice(0, 2), 10) - 50) * 10;
-        speed += 100;
-      }
-      let temp = null;
-      if (s.length > 4) {
-        const tempPart = s.slice(4);
-        const match = tempPart.match(/^([+-]?)(\d+)/);
-        if (match) {
-          const val = parseInt(match[2], 10);
-          const sign = match[1] === "-" ? "-" : "+";
-          temp = `${sign}${val}°C`;
-        }
-      }
-      return { dir: `${windDir}°`, speed: `${speed} kt`, temp };
-    }
-
-    function parseFBWinds(text, station) {
-      const lines = text.split("\n");
-      // Find the header line with altitudes
-      let headerIdx = -1;
-      for (let i = 0; i < lines.length; i++) {
-        if (/\b3000\b/.test(lines[i]) && /\b6000\b/.test(lines[i])) {
-          headerIdx = i;
-          break;
-        }
-      }
-      if (headerIdx === -1) return null;
-
-      const header = lines[headerIdx];
-      // Find column positions for each altitude
-      const colPositions = WINDS_ALTITUDES.map(alt => {
-        const idx = header.indexOf(alt);
-        return idx >= 0 ? idx : null;
-      });
-
-      // Find the station line
-      const stUpper = station.toUpperCase();
-      for (let i = headerIdx + 1; i < lines.length; i++) {
-        const line = lines[i];
-        if (line.trimStart().toUpperCase().startsWith(stUpper)) {
-          const results = [];
-          for (let a = 0; a < WINDS_ALTITUDES.length; a++) {
-            if (colPositions[a] === null) { results.push(null); continue; }
-            const start = colPositions[a];
-            const end = a < WINDS_ALTITUDES.length - 1 && colPositions[a + 1] !== null
-              ? colPositions[a + 1]
-              : start + 9;
-            const chunk = line.slice(start, end).trim();
-            results.push(parseWindEntry(chunk));
-          }
-          return results;
-        }
-      }
-      return null;
-    }
-
-    // Also try the JSON endpoint as primary, text as fallback
-    async function loadWindsAloftJson(station, fcst) {
-      const url = `${NOAA_BASE}/windtemp?region=sfo&level=low&fcst=${fcst}&format=json`;
-      const r = await fetchViaProxy(url);
-      const data = await r.json();
-      // JSON returns array of objects with station, altitude, dir, speed, temp
-      const stUpper = station.toUpperCase();
-      const stationData = data.filter(d => (d.station || d.icaoId || "").toUpperCase() === stUpper);
-      if (stationData.length > 0) return stationData;
-      throw new Error("Station not found in JSON response");
-    }
-
-    async function loadWindsAloftText(station, fcst) {
-      const url = `${NOAA_BASE}/windtemp?region=sfo&level=low&fcst=${fcst}`;
-      const r = await fetchViaProxy(url);
-      const text = await r.text();
-      return parseFBWinds(text, station);
-    }
-
-    function windDirArrow(dirStr) {
-      if (!dirStr || dirStr === "L&V") return "~";
-      const deg = parseInt(dirStr, 10);
-      if (Number.isNaN(deg)) return "~";
-      // Arrow should point where wind is going TO (opposite of FROM)
-      const arrows = ["↓","↙","←","↖","↑","↗","→","↘"];
-      const idx = Math.round(deg / 45) % 8;
-      return arrows[idx];
-    }
-
-    async function loadWindsAloftStatic(station, fcst) {
-      const r = await fetch("data/winds.json", { cache: "no-store" });
-      if (!r.ok) throw new Error("Static winds data missing");
-      const data = await r.json();
-      const key = `${station}_${fcst}`;
-      const entries = data.winds[key];
-      if (!entries) throw new Error("Station/fcst not in static data");
-      return { winds: entries, updated: data.updated };
-    }
-
-    async function loadWindsAloft() {
-      if (!windsGrid) return;
-      const station = windsStationSel.value;
-      const fcst = windsFcstSel.value;
-      windsGrid.innerHTML = '<p class="wx-text">Loading winds aloft…</p>';
-
-      let winds = null;
-      let validLine = "";
-
-      // Try live API first, fall back to text parsing, then static cache
-      try {
-        const jsonData = await loadWindsAloftJson(station, fcst);
-        if (Array.isArray(jsonData) && jsonData.length > 0) {
-          if (jsonData[0].validTime) validLine = `Valid: ${formatTime(jsonData[0].validTime)}`;
-          winds = WINDS_ALTITUDES.map(alt => {
-            const altNum = parseInt(alt, 10);
-            const entry = jsonData.find(d => d.altitude === altNum || d.level === altNum);
-            if (!entry) return null;
-            return {
-              dir: entry.dir != null ? `${entry.dir}°` : "L&V",
-              speed: entry.sknt != null ? `${entry.sknt} kt` : (entry.speed != null ? `${entry.speed} kt` : "<5"),
-              temp: entry.tmpc != null ? `${entry.tmpc > 0 ? "+" : ""}${entry.tmpc}°C` : null
-            };
-          });
-        }
-      } catch (jsonErr) {
-        console.warn("Winds JSON API failed:", jsonErr);
-        try {
-          winds = await loadWindsAloftText(station, fcst);
-          if (!validLine) validLine = `Updated: ${formatTime(new Date().toISOString())}`;
-        } catch (textErr) {
-          console.warn("Winds text API failed:", textErr);
-          // Both live APIs failed, use static cache
-          try {
-            const staticData = await loadWindsAloftStatic(station, fcst);
-            winds = staticData.winds.map(w => {
-              if (!w) return null;
-              return {
-                dir: w.dir === "L&V" ? "L&V" : `${w.dir}°`,
-                speed: w.speed === "<5" ? "<5" : `${w.speed} kt`,
-                temp: w.temp != null ? `${w.temp > 0 ? "+" : ""}${w.temp}°C` : null
-              };
-            });
-            if (staticData.updated) validLine = `Updated: ${formatTime(staticData.updated)}`;
-          } catch (staticErr) { console.error("All winds sources failed:", staticErr); }
-        }
-      }
-
-      if (!winds) {
-        windsGrid.innerHTML = '<p class="wx-text">Unable to load winds aloft data. Try again later.</p>';
-        return;
-      }
-
-      let html = '<div class="winds-table"><div class="winds-header">';
-      html += '<span class="winds-cell winds-label">Altitude</span>';
-      html += '<span class="winds-cell winds-label">Wind</span>';
-      html += '<span class="winds-cell winds-label">Speed</span>';
-      html += '<span class="winds-cell winds-label">Temp</span>';
-      html += '</div>';
-
-      WINDS_ALTITUDES.forEach((alt, i) => {
-        const w = winds[i];
-        const altFmt = parseInt(alt, 10).toLocaleString();
-        if (!w) {
-          html += `<div class="winds-row"><span class="winds-cell">${altFmt} ft</span><span class="winds-cell">—</span><span class="winds-cell">—</span><span class="winds-cell">—</span></div>`;
-        } else {
-          const arrow = windDirArrow(w.dir);
-          html += `<div class="winds-row">`;
-          html += `<span class="winds-cell winds-alt">${altFmt} ft</span>`;
-          html += `<span class="winds-cell"><span class="wind-arrow">${escHtml(arrow)}</span> ${escHtml(w.dir)}</span>`;
-          html += `<span class="winds-cell winds-speed">${escHtml(w.speed)}</span>`;
-          html += `<span class="winds-cell">${w.temp ? escHtml(w.temp) : "—"}</span>`;
-          html += `</div>`;
-        }
-      });
-      html += '</div>';
-      windsGrid.innerHTML = html;
-
-      const timeStr = validLine || `Forecast: ${fcst}hr`;
-      windsUpdated.innerHTML = `${escHtml(timeStr)} \u2022 Station: ${escHtml(station)} \u2022 Source: <a href="https://aviationweather.gov/data/windtemp/?region=sfo&fcst=${escHtml(fcst)}&level=low" target="_blank" rel="noopener">NOAA Aviation Weather Center \u2014 FB Winds</a>`;
-    }
-
-    windsStationSel.addEventListener("change", loadWindsAloft);
-    windsFcstSel.addEventListener("change", loadWindsAloft);
-
-    select.addEventListener("change", () => renderWeather(select.value));
-    refreshBtn.addEventListener("click", function() { loadWeather(true); });
-    loadWeather(true);
+    select.addEventListener("change", paintMetar);
+    refreshBtn.addEventListener("click", function() { loadWeather(); });
+    paintWeather();
+    loadWeather();
     loadSunData();
-    loadWindsAloft();
     loadEvents();
-    setInterval(updateAges, 15000);
-    setInterval(function() { loadWeather(true); }, REFRESH_INTERVAL);
+    // The tick only re-reads the clock: a report turns OLD on time without a new request.
+    setInterval(function() { if (!document.hidden) paintWeather(); }, 15000);
+    // No requests while the tab is in the background. Catch up when it comes back.
+    setInterval(function() {
+      // Skip only when a load got an answer in the last few minutes. A failed load never skips a turn.
+      if (!document.hidden && Date.now() - (wx.checkedAt || 0) >= REFRESH_INTERVAL - 30000) loadWeather();
+    }, REFRESH_INTERVAL);
+    document.addEventListener("visibilitychange", function() {
+      if (document.hidden) return;
+      paintWeather();
+      if (Date.now() - (wx.checkedAt || 0) > REFRESH_INTERVAL) loadWeather();
+    });
+    // Back in coverage: ask again right away.
+    window.addEventListener("online", function() { loadWeather(); });
 
     /* ========== LOGBOOK ========== */
     const LOGBOOK_KEY = "velvetrunway-logbook";
