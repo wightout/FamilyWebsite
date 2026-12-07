@@ -878,7 +878,8 @@
     setInterval(function() { if (!document.hidden) paintWeather(); }, 15000);
     // No requests while the tab is in the background. Catch up when it comes back.
     setInterval(function() {
-      if (!document.hidden && Date.now() - wx.finishedAt >= REFRESH_INTERVAL - 30000) loadWeather();
+      // Skip only when a load got an answer in the last few minutes. A failed load never skips a turn.
+      if (!document.hidden && Date.now() - (wx.checkedAt || 0) >= REFRESH_INTERVAL - 30000) loadWeather();
     }, REFRESH_INTERVAL);
     document.addEventListener("visibilitychange", function() {
       if (document.hidden) return;
