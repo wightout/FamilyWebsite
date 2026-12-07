@@ -686,3 +686,61 @@ test("forecast: current before valid-until, expired after, unavailable when it f
     assert.equal(un.text, null);
   }
 });
+
+/* ---------- cases added after review ---------- */
+
+test("card: an older Ontario report never replaces a fresher report of Cable's own", () => {
+  const own = rep("KCCB 070135Z AUTO 06005KT 10SM CLR 14/02 A3006 RMK AO2", "2026-12-07T01:35:00Z");
+  const staleOnt = rep("KONT 060853Z VRB03KT 10SM CLR 13/00 A3008", "2026-12-06T08:53:00Z");
+  const v = C.cardView({ station: "KCCB", iem: iemWith({ KCCB: own, KONT: staleOnt }), nws: {}, now: NOW });
+  assert.equal(v.state, "old");
+  assert.equal(v.raw, own.raw);
+  assert.equal(v.standIn, null);
+});
+
+test("card: an old Ontario report that is newer than Cable's old one still stands in", () => {
+  const own = rep("KCCB 062335Z AUTO 06005KT 10SM CLR 14/02 A3006 RMK AO2", "2026-12-06T23:35:00Z");
+  const ont = rep("KONT 070253Z VRB03KT 10SM CLR 13/00 A3008", "2026-12-07T02:53:00Z");
+  const v = C.cardView({ station: "KCCB", iem: iemWith({ KCCB: own, KONT: ont }), nws: {}, now: NOW });
+  assert.equal(v.state, "standin");
+  assert.equal(v.status, "stale");
+  assert.equal(v.raw, ont.raw);
+});
+
+test("card: Cable is only called not reporting when a source actually answered for Cable", () => {
+  const v = C.cardView({ station: "KCCB", iem: { ok: false }, nws: { KCCB: { ok: false }, KONT: { ok: true, report: null } }, now: NOW });
+  assert.equal(v.state, "unavailable");
+  assert.equal(v.message, "unavailable");
+});
+
+test("a report stamped well into the future is not current", () => {
+  assert.equal(C.metarAgeClass(-20 * MIN), "none");
+  assert.equal(C.metarAgeClass(-10 * MIN), "current");
+  const ahead = rep("KPOC 071447Z 00000KT 10SM CLR 12/01 A3009", "2026-12-07T14:47:00Z");
+  const v = C.cardView({ station: "KPOC", iem: iemWith({ KPOC: ahead }), nws: {}, now: NOW });
+  assert.equal(v.state, "none");
+  assert.equal(v.raw, null);
+});
+
+test("report time: a record time with no time zone on it is not trusted", () => {
+  assert.equal(C.reportTime("KPOC 070347Z 00000KT 10SM CLR", "2026-12-07 03:47:00"), null);
+  assert.equal(C.reportTime("KPOC 070347Z 00000KT 10SM CLR", "2026-12-07T03:47:00"), null);
+  assert.notEqual(C.reportTime("KPOC 070347Z 00000KT 10SM CLR", "2026-12-07T03:47:00+00:00"), null);
+});
+
+test("NWS: the newest entry with raw text wins even if the list comes oldest first", () => {
+  const body = fxJson("nws-obs-KRAL.json");
+  const flipped = { features: body.features.slice().reverse() };
+  assert.match(C.pickNws(flipped).raw, /^KRAL 070253Z/);
+  assert.equal(C.pickNws(flipped).recordTime, "2026-12-07T02:53:00+00:00");
+});
+
+test("decode: funnel clouds, squalls and dust are not dropped", () => {
+  const wxOf = (s) => C.decodeMetar("KRAL 071253Z 18030G45KT 2SM " + s + " BKN020 15/10 A2990").weather;
+  assert.equal(wxOf("FC"), "Funnel Cloud");
+  assert.equal(wxOf("+FC"), "Tornado or Waterspout");
+  assert.equal(wxOf("SQ"), "Squalls");
+  assert.equal(wxOf("DS"), "Dust Storm");
+  assert.equal(wxOf("SS"), "Sandstorm");
+  assert.equal(wxOf("-RA SQ"), "Light Rain, Squalls");
+});

@@ -335,8 +335,10 @@
     };
     const stations = Object.keys(airportData);
     const REFRESH_INTERVAL = 5 * 60 * 1000;
-    const REQUEST_TIMEOUT = 10000;
-    const LOAD_DEADLINE = 15000;
+    const REQUEST_TIMEOUT = 8000;   // each weather report request
+    const TAF_TIMEOUT = 5000;       // each leg of the forecast chain (up to four legs)
+    const LOAD_LIMIT = 20000;       // a whole load is cut off here, whatever is still on its way
+    const RETRY_DELAY = 30000;      // one more try after a load where nothing answered
     const NOAA_METAR = { href: "https://aviationweather.gov/data/metar/", text: "aviationweather.gov" };
     const NOAA_TAF = { href: "https://aviationweather.gov/data/taf/", text: "aviationweather.gov" };
 
@@ -369,7 +371,8 @@
 
     // What the sources last told us. Each source keeps its last good answer until it gives a new one.
     const wx = { iem: undefined, nws: {}, taf: undefined, metarReady: false, tafReady: false,
-                 loading: false, checkedAt: null, finishedAt: 0 };
+                 nwsPending: new Set(), loading: false, checkedAt: null, finishedAt: 0,
+                 retried: false, retryTimer: null };
 
     function setStatus(block, status) { if (block) block.dataset.status = status; }
 
@@ -487,7 +490,12 @@
         paintStrip(null);
         return;
       }
-      if (!wx.metarReady) {
+      // Still waiting on the first answer for this airport (or its stand-in) from the backup source:
+      // keep saying Loading instead of "no report".
+      const backup = Core.STATIONS[code] && Core.STATIONS[code].standIn;
+      const waitingOn = function(icao) { return wx.nwsPending.has(icao) && wx.nws[icao] === undefined; };
+      const view = wx.metarReady ? Core.cardView({ station: code, iem: wx.iem, nws: wx.nws, now: Date.now() }) : null;
+      if (!view || (!view.raw && (waitingOn(code) || (backup && waitingOn(backup.icao))))) {
         setStatus(metarBlock, "loading");
         put(metarFlagEl, "");
         put(metarAgeEl, "");
@@ -500,9 +508,7 @@
         return;
       }
 
-      const view = Core.cardView({ station: code, iem: wx.iem, nws: wx.nws, now: Date.now() });
       const standIn = view.standIn;
-      const backup = Core.STATIONS[code] && Core.STATIONS[code].standIn;
       setStatus(metarBlock, view.status);
       put(metarFlagEl, view.flag);
       put(metarAgeEl, view.ageMs === null ? "" : "Age: " + Core.formatAge(view.ageMs));
@@ -597,10 +603,14 @@
     }
 
     /* ---------- Fetching ---------- */
-    // One plain GET, no extra headers. The timeout covers the body too. Any failure comes back as null.
-    async function fetchBody(url, kind) {
+    // One plain GET, no extra headers. The timeout covers the body too, and the whole load can be
+    // cut off through loadSignal. Any failure comes back as null.
+    async function fetchBody(url, kind, ms, loadSignal) {
+      if (loadSignal && loadSignal.aborted) return null;
       const ctrl = new AbortController();
-      const timer = setTimeout(function() { ctrl.abort(); }, REQUEST_TIMEOUT);
+      const stop = function() { ctrl.abort(); };
+      const timer = setTimeout(stop, ms);
+      if (loadSignal) loadSignal.addEventListener("abort", stop);
       try {
         const r = await fetch(url, { signal: ctrl.signal });
         if (!r.ok) return null;
@@ -609,82 +619,86 @@
         return null;
       } finally {
         clearTimeout(timer);
+        if (loadSignal) loadSignal.removeEventListener("abort", stop);
       }
     }
 
+    // A source's last good answer stays until it gives a new one.
     function keep(previous, next) { return next.ok || !previous ? next : previous; }
 
     // The forecast: Iowa State first, the Weather Service if that fails or has only an expired one.
-    async function fetchTaf() {
+    async function fetchTaf(loadSignal) {
       const icao = Core.TAF_STATION;
+      const get = function(url, kind) { return fetchBody(url, kind, TAF_TIMEOUT, loadSignal); };
       let first = { ok: false };
-      const iemPick = Core.newestIemTafProduct(await fetchBody(Core.URLS.iemTafList(icao), "json"));
+      const iemPick = Core.newestIemTafProduct(await get(Core.URLS.iemTafList(icao), "json"));
       if (iemPick) {
-        first = Core.tafFromProduct(await fetchBody(Core.URLS.iemProductText(iemPick.productId), "text"), icao, iemPick.issueMs, "iem");
+        first = Core.tafFromProduct(await get(Core.URLS.iemProductText(iemPick.productId), "text"), icao, iemPick.issueMs, "iem");
         if (first.ok && Core.tafAgeClass(first.validUntilMs, Date.now()) === "current") return first;
       }
-      const nwsPick = Core.newestNwsTafProduct(await fetchBody(Core.URLS.nwsTafList(icao), "json"));
+      const nwsPick = Core.newestNwsTafProduct(await get(Core.URLS.nwsTafList(icao), "json"));
       if (nwsPick) {
-        const body = await fetchBody(Core.URLS.nwsProduct(nwsPick.id), "json");
+        const body = await get(Core.URLS.nwsProduct(nwsPick.id), "json");
         const second = Core.tafFromProduct(body && body.productText, icao, nwsPick.issueMs, "nws");
         if (second.ok) return second;
       }
       return first;
     }
 
-    // One load at a time. The reports and the forecast are fetched side by side,
-    // and the card stops saying "Loading" by the deadline whatever is still on its way.
+    // One load at a time. The reports and the forecast are fetched side by side, each block paints
+    // as its answers arrive, and the whole load is cut off at LOAD_LIMIT so Refresh is never stuck.
     async function loadWeather() {
       if (!coreReady || wx.loading) return;
       wx.loading = true;
+      clearTimeout(wx.retryTimer);
       refreshBtn.classList.add("spinning");
       let answered = false;
-      const deadline = setTimeout(function() {
-        wx.metarReady = true;
-        wx.tafReady = true;
-        paintWeather();
-      }, LOAD_DEADLINE);
+      const load = new AbortController();
+      const limit = setTimeout(function() { load.abort(); }, LOAD_LIMIT);
 
-      const tafWork = fetchTaf().then(function(taf) {
+      const tafWork = fetchTaf(load.signal).then(function(taf) {
         wx.taf = keep(wx.taf, taf);
         wx.tafReady = true;
         paintTaf();
       });
 
       const metarWork = (async function() {
-        const iem = Core.normalizeIem(await fetchBody(Core.URLS.iemCurrents(), "json"));
+        const iem = Core.normalizeIem(await fetchBody(Core.URLS.iemCurrents(), "json", REQUEST_TIMEOUT, load.signal));
         if (iem.ok) answered = true;
         wx.iem = keep(wx.iem, iem);
-        // Show Iowa State's report right away if it has one for this airport. Otherwise wait for the backup.
-        if (!wx.metarReady && wx.iem.ok &&
-            Core.cardView({ station: select.value, iem: wx.iem, nws: wx.nws, now: Date.now() }).raw) {
-          wx.metarReady = true;
-        }
-        if (wx.metarReady) paintMetar();
+        // Airports with nothing current from Iowa State go to the backup. Everything else paints now.
         const need = Core.stationsNeedingNws(wx.iem, Date.now());
-        await Promise.all(need.map(async function(icao) {
-          const reply = Core.normalizeNws(await fetchBody(Core.URLS.nwsObservations(icao), "json"));
-          if (reply.ok) answered = true;
-          wx.nws[icao] = keep(wx.nws[icao], reply);
-        }));
+        wx.nwsPending = new Set(need);
         wx.metarReady = true;
         paintMetar();
+        await Promise.all(need.map(async function(icao) {
+          const reply = Core.normalizeNws(await fetchBody(Core.URLS.nwsObservations(icao), "json", REQUEST_TIMEOUT, load.signal));
+          if (reply.ok) answered = true;
+          wx.nws[icao] = keep(wx.nws[icao], reply);
+          wx.nwsPending.delete(icao);
+          paintMetar();
+        }));
       })();
 
-      try {
-        await Promise.all([tafWork, metarWork]);
-      } catch (err) {
-        console.warn("Weather load problem:", err);
-      } finally {
-        clearTimeout(deadline);
-        wx.metarReady = true;
-        wx.tafReady = true;
-        wx.finishedAt = Date.now();
-        if (answered) wx.checkedAt = wx.finishedAt;
-        wx.loading = false;
-        refreshBtn.classList.remove("spinning");
-        paintWeather();
+      // allSettled: one side failing must never end the load while the other is still writing.
+      const results = await Promise.allSettled([tafWork, metarWork]);
+      results.forEach(function(r) { if (r.status === "rejected") console.warn("Weather load problem:", r.reason); });
+      clearTimeout(limit);
+      wx.nwsPending = new Set();
+      wx.metarReady = true;
+      wx.tafReady = true;
+      wx.finishedAt = Date.now();
+      if (answered) {
+        wx.checkedAt = wx.finishedAt;
+        wx.retried = false;
+      } else if (!wx.retried) {
+        // No signal, most likely. Try once more shortly instead of waiting for the 5-minute timer.
+        wx.retried = true;
+        wx.retryTimer = setTimeout(loadWeather, RETRY_DELAY);
       }
+      wx.loading = false;
+      refreshBtn.classList.remove("spinning");
+      paintWeather();
     }
 
     /* ---------- Sunrise / Sunset ---------- */
@@ -863,12 +877,16 @@
     // The tick only re-reads the clock: a report turns OLD on time without a new request.
     setInterval(function() { if (!document.hidden) paintWeather(); }, 15000);
     // No requests while the tab is in the background. Catch up when it comes back.
-    setInterval(function() { if (!document.hidden) loadWeather(); }, REFRESH_INTERVAL);
+    setInterval(function() {
+      if (!document.hidden && Date.now() - wx.finishedAt >= REFRESH_INTERVAL - 30000) loadWeather();
+    }, REFRESH_INTERVAL);
     document.addEventListener("visibilitychange", function() {
       if (document.hidden) return;
       paintWeather();
-      if (Date.now() - wx.finishedAt > REFRESH_INTERVAL) loadWeather();
+      if (Date.now() - (wx.checkedAt || 0) > REFRESH_INTERVAL) loadWeather();
     });
+    // Back in coverage: ask again right away.
+    window.addEventListener("online", function() { loadWeather(); });
 
     /* ========== LOGBOOK ========== */
     const LOGBOOK_KEY = "velvetrunway-logbook";

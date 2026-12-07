@@ -14,6 +14,7 @@
   var CURRENT_MS = 90 * MIN;   // a METAR this old or newer is current
   var OLD_MS = DAY;            // past this it is not shown at all
   var NEAR_MS = 3 * DAY;       // a time group must land this close to its anchor
+  var AHEAD_MS = 15 * MIN;     // a report stamped further ahead of the clock than this is not believed
 
   var SOURCES = {
     iem: "Iowa State Mesonet",
@@ -84,7 +85,9 @@
 
   // A report is timed by the older of what its text says and what the source stamped on it.
   function reportTime(raw, recordTime) {
-    var recordMs = typeof recordTime === "string" ? Date.parse(recordTime) : NaN;
+    // A stamp with no time zone on it would be read in the visitor's own zone, so it is not trusted.
+    var zoned = typeof recordTime === "string" && /(Z|[+-]\d{2}:?\d{2})$/.test(recordTime.trim());
+    var recordMs = zoned ? Date.parse(recordTime) : NaN;
     if (!isNum(recordMs)) return null;
     var textMs = resolveReportTime(raw, recordMs);
     if (textMs === null) return null;
@@ -103,9 +106,10 @@
   var WX_CODES = {
     MI: "Shallow", PR: "Partial", BC: "Patches of", DR: "Drifting", BL: "Blowing", SH: "Showers", TS: "Thunderstorm", FZ: "Freezing",
     DZ: "Drizzle", RA: "Rain", SN: "Snow", SG: "Snow Grains", IC: "Ice Crystals", PL: "Ice Pellets", GR: "Hail", GS: "Small Hail", UP: "Unknown Precipitation",
-    BR: "Mist", FG: "Fog", FU: "Smoke", VA: "Volcanic Ash", DU: "Dust", SA: "Sand", HZ: "Haze", PY: "Spray"
+    BR: "Mist", FG: "Fog", FU: "Smoke", VA: "Volcanic Ash", DU: "Dust", SA: "Sand", HZ: "Haze", PY: "Spray",
+    PO: "Dust Whirls", SQ: "Squalls", FC: "Funnel Cloud", SS: "Sandstorm", DS: "Dust Storm"
   };
-  var WX_RE = /^([+-]?)(VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP)?(BR|FG|FU|VA|DU|SA|HZ|PY)?$/;
+  var WX_RE = /^([+-]?)(VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP)?(BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)?$/;
 
   function feet(n) { return n.toLocaleString("en-US") + " ft"; }
   function degF(c) { return Math.round(c * 9 / 5 + 32); }
@@ -215,8 +219,12 @@
 
       m = WX_RE.exec(p);
       if (m && (m[3] || m[4] || m[5])) {
-        var words = [m[3], m[4], m[5]].filter(Boolean).map(function (c) { return WX_CODES[c] || c; });
-        wx.push((m[1] === "+" ? "Heavy " : m[1] === "-" ? "Light " : "") + words.join(" ") + (m[2] ? " nearby" : ""));
+        if (p === "+FC") {
+          wx.push("Tornado or Waterspout"); // what a heavy funnel cloud means in a METAR
+        } else {
+          var words = [m[3], m[4], m[5]].filter(Boolean).map(function (c) { return WX_CODES[c] || c; });
+          wx.push((m[1] === "+" ? "Heavy " : m[1] === "-" ? "Light " : "") + words.join(" ") + (m[2] ? " nearby" : ""));
+        }
         found++;
       }
     }
@@ -242,13 +250,21 @@
 
   function pickNws(body) {
     if (!body || !Array.isArray(body.features)) return null;
+    // Many entries carry no raw text. Of those that do, take the newest, whatever order the list is in.
+    var best = null;
+    var bestMs = -Infinity;
     for (var i = 0; i < body.features.length; i++) {
       var p = body.features[i] && body.features[i].properties;
       if (p && typeof p.rawMessage === "string" && normalizeRaw(p.rawMessage)) {
-        return { raw: normalizeRaw(p.rawMessage), recordTime: p.timestamp };
+        var t = Date.parse(p.timestamp);
+        if (!isNum(t)) t = -Infinity;
+        if (!best || t > bestMs) {
+          best = { raw: normalizeRaw(p.rawMessage), recordTime: p.timestamp };
+          bestMs = t;
+        }
       }
     }
-    return null;
+    return best;
   }
 
   function toReport(picked, source) {
@@ -386,7 +402,7 @@
   }
 
   function metarAgeClass(ageMs) {
-    if (!isNum(ageMs)) return "none";
+    if (!isNum(ageMs) || ageMs < -AHEAD_MS) return "none";
     if (ageMs <= CURRENT_MS) return "current";
     if (ageMs <= OLD_MS) return "old";
     return "none";
@@ -471,7 +487,8 @@
     var other = station.standIn.icao;
     var report = bestReport(other, iem, nws);
     var cls = reportClass(report, nowMs);
-    if (cls !== "none") {
+    // The stand-in is used when it is current, or when it is at least newer than an old report of the field's own.
+    if (cls === "current" || (cls === "old" && !(own.state === "old" && own.timeMs >= report.timeMs))) {
       var v = shownView(report, cls, nowMs);
       v.state = "standin";
       v.message = "standin";
@@ -481,7 +498,8 @@
       return v;
     }
     if (own.state === "old") return own; // better an old report of its own than nothing
-    if (!answered(icao, iem, nws) && !answered(other, iem, nws)) return blankView("unavailable", "unavailable");
+    // Only say the field's own station is not reporting if some source actually answered for it.
+    if (!answered(icao, iem, nws)) return blankView("unavailable", "unavailable");
     return blankView("standin-unavailable", "standin-unavailable");
   }
 
