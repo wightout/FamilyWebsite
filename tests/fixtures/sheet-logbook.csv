@@ -1,0 +1,4 @@
+﻿name,date,location,aircraft,duration,memory
+Sample Valley Lap,"Dec 1, 2026",La Verne,Cessna 172,44 min,"Smooth air, clear mountains."
+Sample Coast Run,2026-11-14,Santa Barbara,Cessna 172,1 hr 12 min,<script>alert(1)</script> stayed text
+,2026-11-01,Nowhere,,,No name so it is dropped
