@@ -1,4 +1,4 @@
-/* Velvet Runway shared logic: weather, sun times, runway wind and events.
+/* Velvet Runway shared logic: weather, sun times, runway wind, lunch runs and events.
    Plain functions only: no page access and no network.
    In a browser this file defines one global, VRCore. Under Node it is a module (see tests/core.test.js). */
 (function (root, factory) {
@@ -789,6 +789,120 @@
     };
   }
 
+  /* ---------- lunch runs ---------- */
+
+  var EARTH_NM = 3440.065;     // mean radius of the earth in nautical miles
+  var COMPASS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+  var NAME_MAX = 80;
+  var CITY_MAX = 60;
+  var NOTE_MAX = 200;
+  var LINK_MAX = 300;
+
+  function isLatLon(lat, lon) {
+    return isNum(lat) && isNum(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  }
+
+  // One of eight compass words for a bearing in degrees. Each word covers 45 degrees centred on its point.
+  function compassWord(deg) {
+    if (!isNum(deg)) return "";
+    return COMPASS[Math.floor((((deg % 360) + 360) % 360 + 22.5) / 45) % 8];
+  }
+
+  // Great-circle distance in nautical miles and the direction to set out in, from one point to another.
+  function distanceBearing(fromLat, fromLon, toLat, toLon) {
+    if (!isLatLon(fromLat, fromLon) || !isLatLon(toLat, toLon)) return null;
+    var lat1 = fromLat * RAD;
+    var lat2 = toLat * RAD;
+    var dLat = lat2 - lat1;
+    var dLon = (toLon - fromLon) * RAD;
+    var h = Math.pow(Math.sin(dLat / 2), 2) + Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin(dLon / 2), 2);
+    var nm = 2 * EARTH_NM * Math.asin(Math.min(1, Math.sqrt(h)));
+    var y = Math.sin(dLon) * Math.cos(lat2);
+    var x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+    var bearingDeg = nm === 0 ? 0 : (Math.atan2(y, x) / RAD + 360) % 360;
+    return { nm: nm, bearingDeg: bearingDeg, compass: compassWord(bearingDeg) };
+  }
+
+  // A link is shown only if it is a plain https address on a real host. Anything else gives null.
+  function httpsLink(value) {
+    if (typeof value !== "string") return null;
+    var text = value.trim();
+    if (!text || text.length > LINK_MAX || !/^https:\/\//i.test(text)) return null;
+    var url;
+    try { url = new URL(text); } catch (e) { return null; }
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+    if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname)) return null; // a named site, not a bare number address
+    return url.href;
+  }
+
+  // A position from a hand-edited file: a number, or a plain number typed in quotes. Anything else is no position.
+  function plainNumber(value) {
+    if (isNum(value)) return value;
+    return typeof value === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(value) ? Number(value) : NaN;
+  }
+
+  // Plain text for the page: strings only, spaces tidied, cut at a sensible length.
+  function clipText(value, max) {
+    if (typeof value !== "string") return "";
+    var text = value.replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max - 1).trim() + "…" : text;
+  }
+
+  function linkWords(name) { return name + " website"; }
+
+  function whereLine(leg, home) {
+    if (!leg || !home || !home.short) return null;
+    var miles = Math.round(leg.nm);
+    if (leg.nm < 0.5) return "At " + home.short;
+    return miles + " nautical " + (miles === 1 ? "mile" : "miles") + " " + leg.compass + " of " + home.short;
+  }
+
+  // Turns the saved airport list into cards, nearest to home first. An airport is kept only if it has a
+  // name and at least one named place to eat. Fields with no position keep their card and go last.
+  function lunchRuns(list, home) {
+    if (!Array.isArray(list)) return [];
+    var hasHome = home && isLatLon(home.lat, home.lon);
+    var cards = [];
+    list.forEach(function (entry, index) {
+      if (!entry || typeof entry !== "object") return;
+      var name = clipText(entry.name, NAME_MAX);
+      if (!name) return;
+      var link = httpsLink(entry.link);
+      var places = (Array.isArray(entry.restaurants) ? entry.restaurants : []).map(function (r) {
+        if (!r || typeof r !== "object") return null;
+        var placeName = clipText(r.name, NAME_MAX);
+        if (!placeName) return null;
+        var placeLink = httpsLink(r.link);
+        if (placeLink === link) placeLink = null; // the airport's own page is shown once, as the airport's
+        return {
+          name: placeName,
+          note: clipText(r.description, NOTE_MAX),
+          link: placeLink,
+          linkText: placeLink ? linkWords(placeName) : null
+        };
+      }).filter(Boolean);
+      if (!places.length) return;
+      var leg = hasHome ? distanceBearing(home.lat, home.lon, plainNumber(entry.lat), plainNumber(entry.lon)) : null;
+      cards.push({
+        code: typeof entry.code === "string" && /^[A-Z0-9]{3,4}$/.test(entry.code) ? entry.code : "",
+        name: name,
+        city: clipText(entry.city, CITY_MAX),
+        link: link,
+        linkText: link ? linkWords(name) : null,
+        where: whereLine(leg, home),
+        nm: leg ? leg.nm : null,
+        restaurants: places,
+        order: index
+      });
+    });
+    cards.sort(function (a, b) {
+      if (a.nm === null || b.nm === null) return a.nm === b.nm ? a.order - b.order : (a.nm === null ? 1 : -1);
+      return a.nm - b.nm || a.order - b.order;
+    });
+    cards.forEach(function (card) { delete card.order; });
+    return cards;
+  }
+
   /* ---------- events ---------- */
 
   var EMPTY_EVENTS = "No upcoming events right now.";
@@ -1112,6 +1226,10 @@
     runwayWindLines: runwayWindLines,
     densityAltitude: densityAltitude,
     runwayNotes: runwayNotes,
+    compassWord: compassWord,
+    distanceBearing: distanceBearing,
+    httpsLink: httpsLink,
+    lunchRuns: lunchRuns,
     EMPTY_EVENTS: EMPTY_EVENTS,
     parseEventDate: parseEventDate,
     eventIsPast: eventIsPast,

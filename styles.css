@@ -879,6 +879,37 @@ tbody tr:nth-child(even){
 .cat-ifr{ background:#f8d7da; color:#721c24; border-color:#f1aeb5; }
 .cat-lifr{ background:#e8d0f0; color:#4a1568; border-color:#d3a8e8; }
 
+/* Lunch runs: one card per airport with somewhere to eat. The block is hidden until the list has entries. */
+.lunch{
+  display:flex;
+  flex-direction:column;
+  gap:2rem;
+}
+.lunch[hidden]{display:none}
+.lunch-grid{
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(260px,1fr));
+  gap:1.2rem;
+}
+.lunch-card{
+  display:flex;
+  flex-direction:column;
+  gap:0.6rem;
+}
+.lunch-card h4,
+.lunch-card p{margin:0}
+.lunch-ident{
+  font-family:"Manrope","Gill Sans","Gill Sans MT",Calibri,Arial,sans-serif;
+  font-size:0.8rem;
+  font-weight:700;
+  letter-spacing:0.06em;
+  color:var(--ink-soft);
+  white-space:nowrap;
+}
+.lunch-place strong,
+.lunch-place span{display:block}
+.lunch-card .text-cta{align-self:flex-start}
+
 /* The three home fields at a glance. Each tile is a button that picks that field for the card below. */
 .glance{
   display:grid;
