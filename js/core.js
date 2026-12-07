@@ -1,4 +1,4 @@
-/* Velvet Runway shared logic: weather and events.
+/* Velvet Runway shared logic: weather, sun times, runway wind and events.
    Plain functions only: no page access and no network.
    In a browser this file defines one global, VRCore. Under Node it is a module (see tests/core.test.js). */
 (function (root, factory) {
@@ -22,14 +22,25 @@
   };
 
   // Ontario is not on the airport menu. It stands in for Cable and supplies the forecast.
+  // Position, elevation and runway headings are from each field's FAA airport record (effective 26 November 2026).
+  // trueDeg is the TRUE heading of the first end in "ends", typed in from the record. It is never worked out
+  // from the runway number, which is magnetic and rounded. METAR wind is true, so the two can be compared.
+  // Brackett's two runways are parallel, so they share one entry.
   var STATIONS = {
-    KPOC: { icao: "KPOC", iem: "POC", name: "Brackett Field" },
-    KCCB: { icao: "KCCB", iem: "CCB", name: "Cable Airport",
+    KPOC: { icao: "KPOC", iem: "POC", name: "Brackett Field", short: "Brackett",
+            lat: 34.0917, lon: -117.7818, elevationFt: 1014,
+            runways: [{ ends: ["8L and 8R", "26L and 26R"], trueDeg: 93 }] },
+    KCCB: { icao: "KCCB", iem: "CCB", name: "Cable Airport", short: "Cable",
+            lat: 34.1116, lon: -117.6874, elevationFt: 1444,
+            runways: [{ ends: ["6", "24"], trueDeg: 69 }],
             standIn: { icao: "KONT", name: "Ontario Airport", miles: 6, direction: "southeast" } },
-    KRAL: { icao: "KRAL", iem: "RAL", name: "Riverside Municipal" },
-    KONT: { icao: "KONT", iem: "ONT", name: "Ontario Airport" }
+    KRAL: { icao: "KRAL", iem: "RAL", name: "Riverside Municipal", short: "Riverside",
+            lat: 33.9519, lon: -117.4451, elevationFt: 819,
+            runways: [{ ends: ["9", "27"], trueDeg: 103 }, { ends: ["16", "34"], trueDeg: 179 }] },
+    KONT: { icao: "KONT", iem: "ONT", name: "Ontario Airport", short: "Ontario" }
   };
   var STATION_ORDER = ["KPOC", "KCCB", "KRAL", "KONT"];
+  var HOME_FIELDS = ["KPOC", "KCCB", "KRAL"]; // the airport menu, in order
   var TAF_STATION = "KONT";
 
   var IEM = "https://mesonet.agron.iastate.edu";
@@ -520,6 +531,262 @@
     return Object.assign(base, { state: "taf-current", status: "ok", flag: "", message: null, text: taf.text });
   }
 
+  /* ---------- sun times ---------- */
+
+  var RAD = Math.PI / 180;
+  var SUN_EDGE_DEG = 90.833;   // sunrise and sunset: the sun's top edge on the horizon, allowing for refraction
+  var CIVIL_DEG = 96;          // civil dawn and dusk: the sun 6 degrees below the horizon
+  var NO_SUN = { dawnMs: null, sunriseMs: null, sunsetMs: null, duskMs: null };
+
+  // NOAA's solar position equations: the sun's declination (radians) and the equation of time (minutes).
+  function solar(ms) {
+    var t = (ms / DAY + 2440587.5 - 2451545) / 36525; // Julian centuries since 2000
+    var l0 = 280.46646 + t * (36000.76983 + t * 0.0003032);
+    var m = 357.52911 + t * (35999.05029 - 0.0001537 * t);
+    var e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
+    var c = Math.sin(m * RAD) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+            Math.sin(2 * m * RAD) * (0.019993 - 0.000101 * t) +
+            Math.sin(3 * m * RAD) * 0.000289;
+    var omega = 125.04 - 1934.136 * t;
+    var apparent = l0 + c - 0.00569 - 0.00478 * Math.sin(omega * RAD);
+    var tilt = 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60 +
+               0.00256 * Math.cos(omega * RAD);
+    var y = Math.tan(tilt * RAD / 2);
+    y *= y;
+    return {
+      decl: Math.asin(Math.sin(tilt * RAD) * Math.sin(apparent * RAD)),
+      eot: 4 / RAD * (y * Math.sin(2 * l0 * RAD) - 2 * e * Math.sin(m * RAD) +
+           4 * e * y * Math.sin(m * RAD) * Math.cos(2 * l0 * RAD) -
+           0.5 * y * y * Math.sin(4 * l0 * RAD) - 1.25 * e * e * Math.sin(2 * m * RAD))
+    };
+  }
+
+  // The moment the sun crosses one angle. side is -1 for the morning, 1 for the evening.
+  function sunCrossing(lat, lon, dayStartMs, zenithDeg, side) {
+    var at = dayStartMs + (720 - 4 * lon) * MIN; // mean solar noon is the first guess
+    for (var pass = 0; pass < 2; pass++) {       // the second pass works the sun out at the crossing itself
+      var s = solar(at);
+      var cosH = Math.cos(zenithDeg * RAD) / (Math.cos(lat * RAD) * Math.cos(s.decl)) -
+                 Math.tan(lat * RAD) * Math.tan(s.decl);
+      if (!(cosH >= -1 && cosH <= 1)) return null; // the sun never reaches this angle today
+      at = dayStartMs + (720 - 4 * lon - s.eot + side * 4 * Math.acos(cosH) / RAD) * MIN;
+    }
+    return Math.round(at);
+  }
+
+  // Dawn, sunrise, sunset and dusk for the day at the field that contains atMs.
+  // The day is the field's own (four minutes of clock per degree of longitude), never the UTC date
+  // and never the reader's time zone, so the afternoon at Brackett is not read as tomorrow.
+  function sunTimes(lat, lon, atMs) {
+    if (!isNum(lat) || !isNum(lon) || !isNum(atMs) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return Object.assign({}, NO_SUN);
+    }
+    var dayStartMs = Math.floor((atMs + lon * 4 * MIN) / DAY) * DAY;
+    return {
+      dawnMs: sunCrossing(lat, lon, dayStartMs, CIVIL_DEG, -1),
+      sunriseMs: sunCrossing(lat, lon, dayStartMs, SUN_EDGE_DEG, -1),
+      sunsetMs: sunCrossing(lat, lon, dayStartMs, SUN_EDGE_DEG, 1),
+      duskMs: sunCrossing(lat, lon, dayStartMs, CIVIL_DEG, 1)
+    };
+  }
+
+  // The times worth showing: today's while any light is left, tomorrow's once it is dark.
+  function sunTimesAhead(lat, lon, nowMs) {
+    var today = sunTimes(lat, lon, nowMs);
+    var lastLight = today.duskMs !== null ? today.duskMs : today.sunsetMs;
+    return lastLight !== null && nowMs >= lastLight ? sunTimes(lat, lon, nowMs + DAY) : today;
+  }
+
+  // What the sky is doing now and when it changes next. null where the sun does not rise or set.
+  function daylight(lat, lon, nowMs) {
+    var t = sunTimes(lat, lon, nowMs);
+    if (t.sunriseMs === null || t.sunsetMs === null) return null;
+    if (nowMs < t.sunriseMs) return { phase: "night", untilMs: t.sunriseMs };
+    if (nowMs < t.sunsetMs) return { phase: "day", untilMs: t.sunsetMs };
+    if (t.duskMs !== null && nowMs < t.duskMs) return { phase: "dusk", untilMs: t.duskMs };
+    var next = sunTimes(lat, lon, nowMs + DAY).sunriseMs;
+    return next === null ? null : { phase: "night", untilMs: next };
+  }
+
+  function countdown(ms) {
+    if (!isNum(ms)) return "";
+    var mins = Math.floor(ms / MIN);
+    if (mins < 1) return "under 1m";
+    var hours = Math.floor(mins / 60);
+    var rest = mins % 60;
+    if (hours && rest) return hours + "h " + rest + "m";
+    return hours ? hours + "h" : rest + "m";
+  }
+
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+  // The same span spelled out, for screen readers.
+  function countdownWords(ms) {
+    if (!isNum(ms)) return "";
+    var mins = Math.floor(ms / MIN);
+    if (mins < 1) return "less than a minute";
+    var hours = Math.floor(mins / 60);
+    var rest = mins % 60;
+    if (hours && rest) return plural(hours, "hour") + " " + plural(rest, "minute");
+    return hours ? plural(hours, "hour") : plural(rest, "minute");
+  }
+
+  var DAYLIGHT_WORDS = { day: "Sunset", dusk: "Dark", night: "Sunrise" };
+
+  function daylightText(lat, lon, nowMs) {
+    var d = daylight(lat, lon, nowMs);
+    if (!d) return null;
+    var what = DAYLIGHT_WORDS[d.phase];
+    var left = d.untilMs - nowMs;
+    return { text: what + " in " + countdown(left), words: what.toLowerCase() + " in " + countdownWords(left) };
+  }
+
+  /* ---------- the three-field strip ---------- */
+
+  function windBrief(decoded) {
+    if (!decoded || !isNum(decoded.windKt)) return null;
+    var gust = isNum(decoded.gustKt) && decoded.gustKt > 0 ? decoded.gustKt : null;
+    if (decoded.windKt === 0 && !gust) return { text: "Calm", words: "wind calm" };
+    var from = isNum(decoded.windDirDeg) ? ("00" + decoded.windDirDeg).slice(-3) : null;
+    return {
+      text: (from || "Variable") + " at " + decoded.windKt + " kt" + (gust ? ", gusts " + gust : ""),
+      words: "wind " + (from || "variable") + " at " + decoded.windKt + " knots" + (gust ? " gusting " + gust : "")
+    };
+  }
+
+  // input: { station, iem, nws, now, pending } as for cardView; pending is true while that field's first answer is awaited.
+  // The strip is a summary of the card, so it is built from the same view and can never disagree with it.
+  function glanceTile(input) {
+    var station = input && STATIONS[input.station];
+    if (!station || HOME_FIELDS.indexOf(station.icao) === -1) return null;
+    var view = cardView(input);
+    var state = "none";
+    var chip = null;
+    var line = "No report";
+    var said = "no report";
+
+    if (input.pending && !view.raw) {
+      state = "loading"; line = "Checking"; said = "checking";
+    } else if (view.state === "current") {
+      state = "current"; line = null;
+      chip = (view.chipAllowed && view.decoded && view.decoded.category) || null;
+      said = chip;
+    } else if (view.state === "old") {
+      state = "old";
+      line = "Old report, " + formatAge(view.ageMs);
+      said = "old report " + countdownWords(view.ageMs);
+    } else if (view.state === "standin") {
+      state = "standin";
+      line = "Showing " + view.stripLabel;
+      said = "showing " + view.stripLabel;
+      if (view.status === "stale") {
+        line += ", old report " + formatAge(view.ageMs);
+        said += ", old report " + countdownWords(view.ageMs);
+      }
+    } else if (view.state === "unavailable") {
+      state = "unavailable"; line = "Weather unavailable"; said = "weather unavailable";
+    }
+
+    var wind = state === "current" || state === "old" || state === "standin" ? windBrief(view.decoded) : null;
+    var sun = daylightText(station.lat, station.lon, input.now);
+    return {
+      icao: station.icao, short: station.short, state: state, chip: chip, line: line,
+      wind: wind ? wind.text : null,
+      daylightText: sun ? sun.text : null,
+      label: [station.short, said, wind && wind.words, sun && sun.words].filter(Boolean).join(", ")
+    };
+  }
+
+  // input: { iem, nws, now, pending } where pending is { KPOC: true, ... }
+  function glanceTiles(input) {
+    input = input || {};
+    return HOME_FIELDS.map(function (icao) {
+      return glanceTile({ station: icao, iem: input.iem, nws: input.nws, now: input.now,
+                          pending: !!(input.pending && input.pending[icao]) });
+    });
+  }
+
+  /* ---------- runway wind and density altitude ---------- */
+
+  // Wind against one runway, for whichever end gives a headwind (endIndex 0 is the end trueDeg belongs to).
+  // Wind direction and runway heading must both be true. Whole knots.
+  function windComponents(windDirDeg, windKt, runwayTrueDeg) {
+    if (!isNum(windDirDeg) || !isNum(windKt) || !isNum(runwayTrueDeg)) return null;
+    var off = ((windDirDeg - runwayTrueDeg) % 360 + 540) % 360 - 180; // -180 to 180; above zero the wind is from the right
+    var endIndex = 0;
+    if (Math.abs(off) > 90) {
+      endIndex = 1;
+      off += off > 0 ? -180 : 180;
+    }
+    var crossKt = Math.round(windKt * Math.abs(Math.sin(off * RAD)));
+    return {
+      endIndex: endIndex,
+      headKt: Math.round(windKt * Math.cos(off * RAD)) || 0,
+      crossKt: crossKt,
+      side: crossKt > 0 ? (off > 0 ? "right" : "left") : null
+    };
+  }
+
+  // One sentence per runway. decoded is a decodeMetar() result; runways is STATIONS[icao].runways.
+  function runwayWindLines(decoded, runways) {
+    if (!decoded || !isNum(decoded.windKt) || !Array.isArray(runways) || !runways.length) return [];
+    var gust = isNum(decoded.gustKt) && decoded.gustKt > 0 ? decoded.gustKt : null;
+    if (decoded.windKt === 0 && !gust) return ["Calm wind. No crosswind."];
+    if (!isNum(decoded.windDirDeg)) return ["Variable wind. Up to " + (gust || decoded.windKt) + " kt from any side."];
+    return runways.map(function (runway) {
+      var steady = windComponents(decoded.windDirDeg, decoded.windKt, runway.trueDeg);
+      var peak = gust ? windComponents(decoded.windDirDeg, gust, runway.trueDeg) : null;
+      var end = runway.ends[steady.endIndex];
+      var text = (end.indexOf(" and ") === -1 ? "Runway " : "Runways ") + end +
+        ": headwind " + steady.headKt + " kt" + (peak ? " (gusting " + peak.headKt + ")" : "");
+      var side = steady.side || (peak && peak.side);
+      if (!side) return text + ", no crosswind";
+      return text + ", crosswind " + steady.crossKt + " kt" + (peak ? " (gusting " + peak.crossKt + ")" : "") +
+        " from the " + side;
+    });
+  }
+
+  // Rule-of-thumb density altitude to the nearest 100 ft: pressure altitude, plus 120 ft per degree C above standard.
+  function densityAltitude(elevationFt, altimeterInHg, tempC) {
+    if (!isNum(elevationFt) || !isNum(altimeterInHg) || !isNum(tempC)) return null;
+    var pressureAlt = elevationFt + (29.92 - altimeterInHg) * 1000;
+    var standardC = 15 - 1.98 * pressureAlt / 1000;
+    return Math.round((pressureAlt + 120 * (tempC - standardC)) / 100) * 100 || 0;
+  }
+
+  function withCommas(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ","); }
+
+  function zuluClock(ms) {
+    var d = new Date(ms);
+    return pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + "Z";
+  }
+
+  // The lines under the decoded report. input is the same as for cardView.
+  // Numbers come only from the field's own current report: never from a stand-in, never from an old one.
+  function runwayNotes(input) {
+    var station = input && STATIONS[input.station];
+    if (!station || !station.runways) return null;
+    var view = cardView(input);
+    if (view.state === "standin") {
+      return { state: "withheld", message: "Runway wind and density altitude are not worked out from " + view.stripLabel + "'s report." };
+    }
+    if (view.state === "old") {
+      return { state: "withheld", message: "Runway wind and density altitude need a current report." };
+    }
+    if (view.state !== "current" || !view.decoded) return null;
+    var lines = runwayWindLines(view.decoded, station.runways);
+    var feetUp = densityAltitude(station.elevationFt, view.decoded.altimeterInHg, view.decoded.tempC);
+    if (!lines.length && feetUp === null) return null;
+    var byRunway = lines.length > 0 && lines[0].indexOf("Runway") === 0;
+    return {
+      state: "shown",
+      lines: lines,
+      density: feetUp === null ? null : "Density altitude about " + withCommas(feetUp) + " ft",
+      basis: "Worked out from the " + zuluClock(view.timeMs) + " report." + (byRunway ? " Wind direction is true, not magnetic." : ""),
+      caution: "Planning aid. Check official sources before flight."
+    };
+  }
+
   /* ---------- events ---------- */
 
   var EMPTY_EVENTS = "No upcoming events right now.";
@@ -640,6 +907,7 @@
     SOURCES: SOURCES,
     STATIONS: STATIONS,
     STATION_ORDER: STATION_ORDER,
+    HOME_FIELDS: HOME_FIELDS,
     TAF_STATION: TAF_STATION,
     URLS: URLS,
     normalizeRaw: normalizeRaw,
@@ -662,6 +930,18 @@
     stationsNeedingNws: stationsNeedingNws,
     cardView: cardView,
     tafView: tafView,
+    sunTimes: sunTimes,
+    sunTimesAhead: sunTimesAhead,
+    daylight: daylight,
+    daylightText: daylightText,
+    countdown: countdown,
+    countdownWords: countdownWords,
+    glanceTile: glanceTile,
+    glanceTiles: glanceTiles,
+    windComponents: windComponents,
+    runwayWindLines: runwayWindLines,
+    densityAltitude: densityAltitude,
+    runwayNotes: runwayNotes,
     EMPTY_EVENTS: EMPTY_EVENTS,
     parseEventDate: parseEventDate,
     eventIsPast: eventIsPast,
