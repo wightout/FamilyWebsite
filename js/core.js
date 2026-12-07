@@ -903,6 +903,174 @@
     return lines.join("\r\n");
   }
 
+  /* ---------- the family sheet ---------- */
+
+  var SHEET_HOST = "docs.google.com";
+  var SHEET_PATH = /^\/spreadsheets\/d\/e\/[A-Za-z0-9_-]{20,}\/pub$/;   // one tab, published to the web
+  var FORM_PATH = /^\/forms\/d\/e\/[A-Za-z0-9_-]{20,}\/viewform$/;      // the fill-in form, never the edit address
+  var SHEET_MAX_ROWS = 200;
+  var SHEET_ERROR_CELL = /^(#(REF!|N\/A|ERROR!|VALUE!|NAME\?|DIV\/0!|NUM!|NULL!)|Loading\.\.\.)$/;
+  var EVENT_COLUMNS = { title: 120, date: 40, time: 40, venue: 120, city: 80, description: 600, link: 300, tags: 300 };
+  var LOGBOOK_COLUMNS = { name: 120, date: 40, location: 120, aircraft: 80, duration: 40, memory: 600 };
+  var TAG_MAX = 6;
+  var TAG_LENGTH = 30;
+
+  // A Google address on the one host, with no user part and no port, whose path fits. Otherwise null.
+  function googleAddress(text, pathRule) {
+    if (typeof text !== "string") return null;
+    var url;
+    try { url = new URL(text.trim()); } catch (e) { return null; }
+    if (url.protocol !== "https:" || url.hostname !== SHEET_HOST || url.username || url.password || url.port) return null;
+    return pathRule.test(url.pathname) ? url : null;
+  }
+
+  // The address of the published tab, or null. Null means "not set": the page then reads the saved files.
+  function sheetAddress(text) {
+    var url = googleAddress(text, SHEET_PATH);
+    return url && url.searchParams.get("output") === "csv" ? url.href : null;
+  }
+
+  function formAddress(text) {
+    var url = googleAddress(text, FORM_PATH);
+    return url ? url.href : null;
+  }
+
+  // Reads spreadsheet (.csv file) text into rows of cells. Quotes may hold commas, doubled quotes and
+  // line breaks. Blank lines are dropped.
+  function parseCsv(text) {
+    return readCsv(text).rows;
+  }
+
+  // The rows, plus whether the text ended inside an open quote (a sign the text is damaged).
+  function readCsv(text) {
+    if (typeof text !== "string") return { rows: [], open: false };
+    var rows = [];
+    var row = [];
+    var cell = "";
+    var quoted = false;
+    var i = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+    function endRow() {
+      row.push(cell);
+      cell = "";
+      if (row.length > 1 || row[0] !== "") rows.push(row);
+      row = [];
+    }
+    for (; i < text.length; i += 1) {
+      var ch = text[i];
+      if (quoted) {
+        if (ch !== '"') cell += ch;
+        else if (text[i + 1] === '"') { cell += '"'; i += 1; }
+        else quoted = false;
+      } else if (ch === '"') {
+        quoted = true;
+      } else if (ch === ",") {
+        row.push(cell);
+        cell = "";
+      } else if (ch === "\n" || ch === "\r") {
+        if (ch === "\r" && text[i + 1] === "\n") i += 1;
+        endRow();
+      } else {
+        cell += ch;
+      }
+    }
+    if (cell !== "" || row.length) endRow();
+    return { rows: rows, open: quoted };
+  }
+
+  function sheetCell(value, max) {
+    var text = String(value === undefined ? "" : value).replace(/\s+/g, " ").trim();
+    return text.length > max ? text.slice(0, max - 1).trim() + "…" : text;
+  }
+
+  function sheetLink(value) {
+    var url;
+    try { url = new URL(value); } catch (e) { return ""; }
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return "";
+    return /^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) ? url.href : "";
+  }
+
+  // A date-and-time answer ("12/05/2026 19:00:00") keeps only the date, which the page can then read.
+  function dateOnly(value) {
+    return value.replace(/\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?$/i, "");
+  }
+
+  // Picks the named columns out of the sheet text. Only those columns are ever read: a timestamp, an
+  // email address or anything else in the sheet never reaches the page.
+  // Gives { ok: true, rows: [{ column: text }] } or { ok: false, reason }.
+  function sheetTable(text, columns, required) {
+    if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "the reply was empty" };
+    if (text.trim().charAt(0) === "<") return { ok: false, reason: "the reply was a web page, not the sheet" };
+    var read = readCsv(text);
+    var rows = read.rows;
+    if (read.open) return { ok: false, reason: "the sheet text is damaged (a quote was left open)" };
+    if (!rows.length) return { ok: false, reason: "the reply was empty" };
+    var at = {};
+    rows[0].forEach(function (heading, index) {
+      var key = String(heading).toLowerCase().replace(/[^a-z0-9]/g, "");
+      if (key === "url") key = "link";
+      if (columns[key] !== undefined && at[key] === undefined) at[key] = index;
+    });
+    for (var r = 0; r < required.length; r += 1) {
+      if (at[required[r]] === undefined) return { ok: false, reason: "the sheet has no \"" + required[r] + "\" column" };
+    }
+    var names = Object.keys(at);
+    var out = [];
+    for (var n = 1; n < rows.length && out.length < SHEET_MAX_ROWS; n += 1) {
+      var item = {};
+      for (var c = 0; c < names.length; c += 1) {
+        var value = sheetCell(rows[n][at[names[c]]], columns[names[c]]);
+        if (SHEET_ERROR_CELL.test(value)) return { ok: false, reason: "the sheet shows an error (" + value + ")" };
+        item[names[c]] = value;
+      }
+      if (item[required[0]]) out.push(item);
+    }
+    if (!out.length) return { ok: false, reason: "the sheet has no rows to show" };
+    return { ok: true, rows: out };
+  }
+
+  // Sheet text into the same shape as data/events.json. A failed load is told apart from a real list.
+  function eventsFromSheet(text) {
+    var table = sheetTable(text, EVENT_COLUMNS, ["title", "date"]);
+    if (!table.ok) return { ok: false, events: [], reason: table.reason };
+    return {
+      ok: true,
+      events: table.rows.map(function (row, index) {
+        return {
+          id: "sheet-" + (index + 1),
+          title: row.title,
+          date: dateOnly(row.date || ""),
+          time: row.time || "",
+          venue: row.venue || "",
+          city: row.city || "",
+          description: row.description || "",
+          url: sheetLink(row.link || ""),
+          tags: (row.tags || "").split(",").map(function (tag) { return sheetCell(tag, TAG_LENGTH); })
+            .filter(Boolean).slice(0, TAG_MAX)
+        };
+      })
+    };
+  }
+
+  // Sheet text into the same shape as data/logbook.json.
+  function logbookFromSheet(text) {
+    var table = sheetTable(text, LOGBOOK_COLUMNS, ["name", "date"]);
+    if (!table.ok) return { ok: false, entries: [], reason: table.reason };
+    return {
+      ok: true,
+      entries: table.rows.map(function (row, index) {
+        return {
+          id: "sheet-" + (index + 1),
+          name: row.name,
+          date: dateOnly(row.date || ""),
+          location: row.location || "",
+          aircraft: row.aircraft || "",
+          duration: row.duration || "",
+          memory: row.memory || ""
+        };
+      })
+    };
+  }
+
   return {
     CURRENT_MS: CURRENT_MS,
     OLD_MS: OLD_MS,
@@ -949,6 +1117,11 @@
     eventIsPast: eventIsPast,
     splitEvents: splitEvents,
     comingUpText: comingUpText,
-    buildIcs: buildIcs
+    buildIcs: buildIcs,
+    sheetAddress: sheetAddress,
+    formAddress: formAddress,
+    parseCsv: parseCsv,
+    eventsFromSheet: eventsFromSheet,
+    logbookFromSheet: logbookFromSheet
   };
 });
