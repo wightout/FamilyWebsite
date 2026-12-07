@@ -4,6 +4,7 @@
   "description": "Aviation-themed family website with live weather data, photo gallery, flight logbook, and events — deployed on GitHub Pages.",
   "private": true,
   "scripts": {
+    "test": "node --test",
     "update-aviation": "node scripts/update-aviation.js",
     "update-gallery": "node scripts/update-gallery.js"
   },

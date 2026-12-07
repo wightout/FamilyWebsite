@@ -1,0 +1,28 @@
+{
+ "@graph": [
+  {
+   "id": "e4f123b2-4314-42d4-914c-d23c9aed3728",
+   "issuingOffice": "KSGX",
+   "issuanceTime": "2026-12-07T02:12:00+00:00",
+   "productCode": "TAF"
+  },
+  {
+   "id": "e6e254a6-6211-4324-8d8c-d178d2319666",
+   "issuingOffice": "KSGX",
+   "issuanceTime": "2026-12-06T23:22:00+00:00",
+   "productCode": "TAF"
+  },
+  {
+   "id": "24176f0d-0da8-425f-930a-3d63647d460b",
+   "issuingOffice": "KSGX",
+   "issuanceTime": "2026-12-06T17:20:00+00:00",
+   "productCode": "TAF"
+  },
+  {
+   "id": "4ba19aaa-0a58-459a-bf09-0c55fad5db93",
+   "issuingOffice": "KSGX",
+   "issuanceTime": "2026-12-06T11:30:00+00:00",
+   "productCode": "TAF"
+  }
+ ]
+}

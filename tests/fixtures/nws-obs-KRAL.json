@@ -1,0 +1,52 @@
+{
+ "features": [
+  {
+   "properties": {
+    "timestamp": "2026-12-07T04:10:00+00:00",
+    "rawMessage": ""
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T03:30:00+00:00",
+    "rawMessage": ""
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T03:25:00+00:00",
+    "rawMessage": ""
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T03:05:00+00:00",
+    "rawMessage": ""
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T03:00:00+00:00",
+    "rawMessage": ""
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T02:53:00+00:00",
+    "rawMessage": "KRAL 070253Z 04006KT 10SM CLR 14/M01 A3009 RMK AO2 SLP181 T01391006 53010"
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T01:53:00+00:00",
+    "rawMessage": "KRAL 070153Z 07007KT 10SM CLR 13/00 A3007 RMK AO2 SLP174 T01330000"
+   }
+  },
+  {
+   "properties": {
+    "timestamp": "2026-12-07T00:53:00+00:00",
+    "rawMessage": "KRAL 070053Z 03007KT 10SM CLR 15/M01 A3006 RMK AO2 SLP170 T01501006"
+   }
+  }
+ ]
+}

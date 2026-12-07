@@ -1,0 +1,534 @@
+/* Velvet Runway shared weather logic.
+   Plain functions only: no page access and no network.
+   In a browser this file defines one global, VRCore. Under Node it is a module (see tests/core.test.js). */
+(function (root, factory) {
+  var api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.VRCore = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  var MIN = 60 * 1000;
+  var HOUR = 60 * MIN;
+  var DAY = 24 * HOUR;
+  var CURRENT_MS = 90 * MIN;   // a METAR this old or newer is current
+  var OLD_MS = DAY;            // past this it is not shown at all
+  var NEAR_MS = 3 * DAY;       // a time group must land this close to its anchor
+
+  var SOURCES = {
+    iem: "Iowa State Mesonet",
+    nws: "National Weather Service"
+  };
+
+  // Ontario is not on the airport menu. It stands in for Cable and supplies the forecast.
+  var STATIONS = {
+    KPOC: { icao: "KPOC", iem: "POC", name: "Brackett Field" },
+    KCCB: { icao: "KCCB", iem: "CCB", name: "Cable Airport",
+            standIn: { icao: "KONT", name: "Ontario Airport", miles: 6, direction: "southeast" } },
+    KRAL: { icao: "KRAL", iem: "RAL", name: "Riverside Municipal" },
+    KONT: { icao: "KONT", iem: "ONT", name: "Ontario Airport" }
+  };
+  var STATION_ORDER = ["KPOC", "KCCB", "KRAL", "KONT"];
+  var TAF_STATION = "KONT";
+
+  var IEM = "https://mesonet.agron.iastate.edu";
+  var NWS = "https://api.weather.gov";
+  // Iowa State rejects query names it does not know, so nothing extra is ever added to these.
+  var URLS = {
+    iemCurrents: function () {
+      return IEM + "/api/1/currents.json?network=CA_ASOS" +
+        STATION_ORDER.map(function (k) { return "&station=" + STATIONS[k].iem; }).join("");
+    },
+    nwsObservations: function (icao) { return NWS + "/stations/" + encodeURIComponent(icao) + "/observations?limit=30"; },
+    iemTafList: function (icao) { return IEM + "/api/1/nws/taf.json?station=" + encodeURIComponent(icao); },
+    iemProductText: function (productId) { return IEM + "/api/1/nwstext/" + encodeURIComponent(productId); },
+    nwsTafList: function (icao) { return NWS + "/products/types/TAF/locations/" + encodeURIComponent(String(icao).replace(/^K/, "")); },
+    nwsProduct: function (id) { return NWS + "/products/" + encodeURIComponent(id); }
+  };
+
+  function isNum(v) { return typeof v === "number" && isFinite(v); }
+
+  /* ---------- text and time ---------- */
+
+  function normalizeRaw(raw) {
+    if (typeof raw !== "string") return "";
+    return raw.replace(/\s+/g, " ").trim().replace(/^(METAR|SPECI)\s+/, "").replace(/\s*=$/, "");
+  }
+
+  // The instant nearest the anchor that has this day of month, hour and minute.
+  // Looks in the anchor's month and the months either side. Null if none lands within 3 days.
+  function nearestInstant(day, hour, minute, anchorMs) {
+    if (!isNum(anchorMs)) return null;
+    if (day < 1 || day > 31 || hour > 24 || minute > 59) return null;
+    var a = new Date(anchorMs);
+    var best = null;
+    for (var step = -1; step <= 1; step++) {
+      var first = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + step, 1));
+      var y = first.getUTCFullYear();
+      var m = first.getUTCMonth();
+      if (new Date(Date.UTC(y, m, day)).getUTCMonth() !== m) continue; // no such day in that month
+      var t = Date.UTC(y, m, day, hour, minute);
+      if (best === null || Math.abs(t - anchorMs) < Math.abs(best - anchorMs)) best = t;
+    }
+    if (best === null || Math.abs(best - anchorMs) > NEAR_MS) return null;
+    return best;
+  }
+
+  function resolveReportTime(raw, anchorMs) {
+    var m = /(?:^|\s)(\d{2})(\d{2})(\d{2})Z(?=\s|$)/.exec(normalizeRaw(raw));
+    if (!m) return null;
+    var hour = Number(m[2]);
+    if (hour > 23) return null;
+    return nearestInstant(Number(m[1]), hour, Number(m[3]), anchorMs);
+  }
+
+  // A report is timed by the older of what its text says and what the source stamped on it.
+  function reportTime(raw, recordTime) {
+    var recordMs = typeof recordTime === "string" ? Date.parse(recordTime) : NaN;
+    if (!isNum(recordMs)) return null;
+    var textMs = resolveReportTime(raw, recordMs);
+    if (textMs === null) return null;
+    return Math.min(textMs, recordMs);
+  }
+
+  function tafValidUntil(tafText, anchorMs) {
+    var m = /(?:^|\s)(\d{2})(\d{2})\/(\d{2})(\d{2})(?=\s|$)/.exec(typeof tafText === "string" ? tafText : "");
+    if (!m) return null;
+    return nearestInstant(Number(m[3]), Number(m[4]), 0, anchorMs); // hour 24 rolls to 00Z next day
+  }
+
+  /* ---------- METAR decode ---------- */
+
+  var SKY_LABELS = { FEW: "Few", SCT: "Scattered", BKN: "Broken", OVC: "Overcast", VV: "Vertical visibility" };
+  var WX_CODES = {
+    MI: "Shallow", PR: "Partial", BC: "Patches of", DR: "Drifting", BL: "Blowing", SH: "Showers", TS: "Thunderstorm", FZ: "Freezing",
+    DZ: "Drizzle", RA: "Rain", SN: "Snow", SG: "Snow Grains", IC: "Ice Crystals", PL: "Ice Pellets", GR: "Hail", GS: "Small Hail", UP: "Unknown Precipitation",
+    BR: "Mist", FG: "Fog", FU: "Smoke", VA: "Volcanic Ash", DU: "Dust", SA: "Sand", HZ: "Haze", PY: "Spray"
+  };
+  var WX_RE = /^([+-]?)(VC)?(MI|PR|BC|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP)?(BR|FG|FU|VA|DU|SA|HZ|PY)?$/;
+
+  function feet(n) { return n.toLocaleString("en-US") + " ft"; }
+  function degF(c) { return Math.round(c * 9 / 5 + 32); }
+
+  function flightCategory(visSm, ceilingFt, skyKnown) {
+    if (!isNum(visSm) || !skyKnown) return null;
+    var ceil = isNum(ceilingFt) ? ceilingFt : Infinity;
+    if (visSm < 1 || ceil < 500) return "LIFR";
+    if (visSm < 3 || ceil < 1000) return "IFR";
+    if (visSm <= 5 || ceil <= 3000) return "MVFR";
+    return "VFR";
+  }
+
+  function decodeMetar(raw) {
+    var text = normalizeRaw(raw);
+    if (!text) return null;
+    var parts = text.split(" ");
+    var rmk = parts.indexOf("RMK");
+    if (rmk !== -1) parts = parts.slice(0, rmk);
+    // Start after the time group so the airport name can never be read as weather.
+    var start = 0;
+    for (var i = 0; i < parts.length; i++) {
+      if (/^\d{6}Z$/.test(parts[i])) { start = i + 1; break; }
+    }
+
+    var d = { visibilitySm: null, ceilingFt: null, category: null };
+    var found = 0;
+    var skyKnown = false;
+    var wx = [];
+
+    for (var j = start; j < parts.length; j++) {
+      var p = parts[j];
+      var m;
+
+      m = /^(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?KT$/.exec(p);
+      if (m) {
+        d.windDirDeg = m[1] === "VRB" ? null : Number(m[1]);
+        d.windKt = Number(m[2]);
+        d.gustKt = m[3] ? Number(m[3]) : null;
+        if (d.windKt === 0 && !d.gustKt) d.wind = "Calm";
+        else d.wind = (m[1] === "VRB" ? "Variable" : m[1] + "°") + " at " + d.windKt + " kt" + (d.gustKt ? " gusting " + d.gustKt + " kt" : "");
+        found++;
+        continue;
+      }
+
+      // Visibility: 10SM, 1/4SM, M1/4SM, P6SM, or two tokens such as "1 1/2SM".
+      if (/^\d$/.test(p) && /^\d\/\d{1,2}SM$/.test(parts[j + 1] || "")) {
+        var frac = /^(\d)\/(\d{1,2})SM$/.exec(parts[j + 1]);
+        if (Number(frac[2]) > 0) {
+          d.visibilitySm = Number(p) + Number(frac[1]) / Number(frac[2]);
+          d.visibility = p + " " + frac[1] + "/" + frac[2] + " SM";
+          found++;
+        }
+        j++;
+        continue;
+      }
+      m = /^([MP])?(\d{1,3})(?:\/(\d{1,2}))?SM$/.exec(p);
+      if (m) {
+        if (m[3] && Number(m[3]) === 0) continue;
+        var amount = m[3] ? m[2] + "/" + m[3] : String(Number(m[2]));
+        d.visibilitySm = m[3] ? Number(m[2]) / Number(m[3]) : Number(m[2]);
+        d.visibility = (m[1] === "M" ? "Less than " : m[1] === "P" ? "More than " : "") + amount + " SM";
+        found++;
+        continue;
+      }
+
+      if (/^(CLR|SKC|NSC|NCD)$/.test(p)) {
+        d.clouds = ["Clear"];
+        skyKnown = true;
+        found++;
+        continue;
+      }
+      m = /^(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?$/.exec(p);
+      if (m) {
+        var ft = Number(m[2]) * 100;
+        if (!d.clouds || d.clouds[0] === "Clear") d.clouds = [];
+        d.clouds.push(SKY_LABELS[m[1]] + (m[1] === "VV" ? " " : " at ") + feet(ft) +
+          (m[3] === "CB" ? " (cumulonimbus)" : m[3] === "TCU" ? " (towering cumulus)" : ""));
+        if ((m[1] === "BKN" || m[1] === "OVC" || m[1] === "VV") && (d.ceilingFt === null || ft < d.ceilingFt)) {
+          d.ceilingFt = ft;
+          d.ceiling = feet(ft);
+        }
+        skyKnown = true;
+        found++;
+        continue;
+      }
+
+      m = /^(M?\d{2})\/(M?\d{2})?$/.exec(p);
+      if (m) {
+        d.tempC = Number(m[1].replace("M", "-"));
+        d.temp = d.tempC + "°C (" + degF(d.tempC) + "°F)";
+        if (m[2]) {
+          d.dewpointC = Number(m[2].replace("M", "-"));
+          d.dewpoint = d.dewpointC + "°C (" + degF(d.dewpointC) + "°F)";
+        }
+        found++;
+        continue;
+      }
+
+      m = /^A(\d{4})$/.exec(p);
+      if (m) {
+        d.altimeterInHg = Number(m[1]) / 100;
+        d.altimeter = d.altimeterInHg.toFixed(2) + " inHg";
+        found++;
+        continue;
+      }
+
+      m = WX_RE.exec(p);
+      if (m && (m[3] || m[4] || m[5])) {
+        var words = [m[3], m[4], m[5]].filter(Boolean).map(function (c) { return WX_CODES[c] || c; });
+        wx.push((m[1] === "+" ? "Heavy " : m[1] === "-" ? "Light " : "") + words.join(" ") + (m[2] ? " nearby" : ""));
+        found++;
+      }
+    }
+
+    if (!found) return null;
+    if (wx.length) d.weather = wx.join(", ");
+    d.category = flightCategory(d.visibilitySm, d.ceilingFt, skyKnown);
+    return d;
+  }
+
+  /* ---------- picking a report out of each source's reply ---------- */
+
+  function pickIem(body, iemId) {
+    if (!body || !Array.isArray(body.data)) return null;
+    for (var i = 0; i < body.data.length; i++) {
+      var row = body.data[i];
+      if (row && row.station === iemId && typeof row.raw === "string" && normalizeRaw(row.raw)) {
+        return { raw: normalizeRaw(row.raw), recordTime: row.utc_valid };
+      }
+    }
+    return null;
+  }
+
+  function pickNws(body) {
+    if (!body || !Array.isArray(body.features)) return null;
+    for (var i = 0; i < body.features.length; i++) {
+      var p = body.features[i] && body.features[i].properties;
+      if (p && typeof p.rawMessage === "string" && normalizeRaw(p.rawMessage)) {
+        return { raw: normalizeRaw(p.rawMessage), recordTime: p.timestamp };
+      }
+    }
+    return null;
+  }
+
+  function toReport(picked, source) {
+    if (!picked) return null;
+    return { raw: picked.raw, timeMs: reportTime(picked.raw, picked.recordTime), source: source };
+  }
+
+  // A reply is either failed ({ok:false}) or answered ({ok:true,...}), and an answer may be empty.
+  // The page passes the parsed body, or null when the request or the parsing failed.
+  function normalizeIem(body) {
+    if (!body || typeof body !== "object" || !Array.isArray(body.data)) return { ok: false };
+    var reports = {};
+    STATION_ORDER.forEach(function (icao) {
+      reports[icao] = toReport(pickIem(body, STATIONS[icao].iem), "iem");
+    });
+    return { ok: true, reports: reports };
+  }
+
+  function normalizeNws(body) {
+    if (!body || typeof body !== "object" || !Array.isArray(body.features)) return { ok: false };
+    return { ok: true, report: toReport(pickNws(body), "nws") };
+  }
+
+  /* ---------- forecast (TAF) ---------- */
+
+  function extractTaf(productText, icao) {
+    if (typeof productText !== "string" || !icao) return null;
+    var lines = productText.replace(/\r/g, "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, "").split("\n");
+    var stationLine = new RegExp("^\\s*(?:(TAF(?:\\s+(?:AMD|COR))?)\\s+)?" + icao + "\\s+\\d{6}Z(?=\\s|=|$)");
+    var at = -1;
+    var head = null;
+    for (var i = 0; i < lines.length; i++) {
+      var hit = stationLine.exec(lines[i]);
+      if (hit) { at = i; head = hit[1] || null; break; }
+    }
+    if (at === -1) return null;
+    if (!head) {
+      head = "TAF";
+      for (var k = at - 1; k >= 0; k--) {
+        var prev = lines[k].trim();
+        if (!prev) continue;
+        if (/^TAF(\s+(AMD|COR))?$/.test(prev)) head = prev.replace(/\s+/g, " ");
+        break;
+      }
+    }
+    var out = [];
+    for (var n = at; n < lines.length; n++) {
+      var line = lines[n].trim();
+      var last = line.indexOf("=") !== -1;
+      if (last) line = line.slice(0, line.indexOf("=")).trim();
+      if (n === at) {
+        out.push(head + " " + line.replace(/^TAF(\s+(AMD|COR))?\s+/, "").replace(/\s+/g, " "));
+      } else {
+        if (!line && !last) break;
+        if (/^TAF(\s|$)/.test(line) || /^[A-Z][A-Z0-9]{3}\s+\d{6}Z/.test(line)) break;
+        if (line) {
+          line = line.replace(/\s+/g, " ");
+          if (/^(FM\d{6}|TEMPO|BECMG|PROB\d{2})(\s|$)/.test(line)) out.push("  " + line);
+          else out[out.length - 1] += " " + line;
+        }
+      }
+      if (last) break;
+    }
+    return out.join("\n");
+  }
+
+  function tafFromProduct(productText, icao, anchorMs, source) {
+    var text = extractTaf(productText, icao);
+    if (!text) return { ok: false };
+    return {
+      ok: true,
+      text: text,
+      issueMs: resolveReportTime(text.split("\n")[0], anchorMs),
+      validUntilMs: tafValidUntil(text, anchorMs),
+      source: source
+    };
+  }
+
+  // Iowa State lists one row per forecast group, and every row carries its product id.
+  // The id leads with the minute the product was sent, which is what tells an amendment from the original.
+  function newestIemTafProduct(body) {
+    if (!body || !Array.isArray(body.data)) return null;
+    var best = null;
+    body.data.forEach(function (row) {
+      var id = row && row.product_id;
+      var m = typeof id === "string" ? /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})-[A-Z0-9]{4}-[A-Z0-9]{6}-[A-Z0-9]{3,10}(?:-[A-Z]{3})?$/.exec(id) : null;
+      if (!m) return;
+      var sent = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]));
+      var issue = Date.parse(row.utc_taf_issue);
+      if (!isNum(issue)) issue = -Infinity;
+      if (!best || sent > best.issueMs || (sent === best.issueMs && issue > best.tie)) {
+        best = { productId: id, issueMs: sent, tie: issue };
+      }
+    });
+    return best ? { productId: best.productId, issueMs: best.issueMs } : null;
+  }
+
+  function newestNwsTafProduct(body) {
+    var list = body && body["@graph"];
+    if (!Array.isArray(list)) return null;
+    var best = null;
+    list.forEach(function (row) {
+      var id = row && row.id;
+      if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return;
+      var t = Date.parse(row.issuanceTime);
+      if (!isNum(t)) return;
+      if (!best || t > best.issueMs) best = { id: id, issueMs: t };
+    });
+    return best;
+  }
+
+  /* ---------- choosing and ageing ---------- */
+
+  function newest(candidates) {
+    var best = null;
+    (candidates || []).forEach(function (c) {
+      if (!c) return;
+      if (!best) { best = c; return; }
+      var ct = isNum(c.timeMs) ? c.timeMs : -Infinity;
+      var bt = isNum(best.timeMs) ? best.timeMs : -Infinity;
+      if (ct > bt) best = c;
+    });
+    return best;
+  }
+
+  function formatAge(ms) {
+    if (!isNum(ms)) return "";
+    var mins = Math.floor(Math.max(0, ms) / MIN);
+    if (mins < 1) return "<1m";
+    var hours = Math.floor(mins / 60);
+    if (hours >= 48) return Math.floor(hours / 24) + "d";
+    var rest = mins % 60;
+    if (hours > 0) return rest ? hours + "h " + rest + "m" : hours + "h";
+    return rest + "m";
+  }
+
+  function metarAgeClass(ageMs) {
+    if (!isNum(ageMs)) return "none";
+    if (ageMs <= CURRENT_MS) return "current";
+    if (ageMs <= OLD_MS) return "old";
+    return "none";
+  }
+
+  function tafAgeClass(validUntilMs, nowMs) {
+    return isNum(validUntilMs) && isNum(nowMs) && nowMs < validUntilMs ? "current" : "expired";
+  }
+
+  function reportClass(report, nowMs) {
+    if (!report || !isNum(report.timeMs)) return "none";
+    return metarAgeClass(nowMs - report.timeMs);
+  }
+
+  function stationsNeedingNws(iem, nowMs) {
+    return STATION_ORDER.filter(function (icao) {
+      if (!iem || !iem.ok || !iem.reports) return true;
+      return reportClass(iem.reports[icao], nowMs) !== "current";
+    });
+  }
+
+  /* ---------- what the weather card should show ---------- */
+
+  function bestReport(icao, iem, nws) {
+    var a = iem && iem.ok && iem.reports ? iem.reports[icao] : null;
+    var n = nws && nws[icao];
+    return newest([a, n && n.ok ? n.report : null]);
+  }
+
+  function answered(icao, iem, nws) {
+    return !!((iem && iem.ok) || (nws && nws[icao] && nws[icao].ok));
+  }
+
+  function blankView(state, message) {
+    return {
+      state: state, status: "error", flag: "NO DATA", message: message,
+      raw: null, timeMs: null, ageMs: null, lastTimeMs: null, source: null, sourceName: null,
+      decoded: null, chipAllowed: false, strip: "hidden", stripLabel: null, standIn: null
+    };
+  }
+
+  function shownView(report, cls, nowMs) {
+    var current = cls === "current";
+    return {
+      state: current ? "current" : "old",
+      status: current ? "ok" : "stale",
+      flag: current ? "" : "OLD",
+      message: current ? null : "old",
+      raw: report.raw, timeMs: report.timeMs, ageMs: nowMs - report.timeMs, lastTimeMs: null,
+      source: report.source, sourceName: SOURCES[report.source] || null,
+      decoded: decodeMetar(report.raw),
+      chipAllowed: current, strip: current ? "shown" : "dimmed", stripLabel: null, standIn: null
+    };
+  }
+
+  function ownView(icao, iem, nws, nowMs) {
+    var report = bestReport(icao, iem, nws);
+    var cls = reportClass(report, nowMs);
+    if (cls !== "none") return shownView(report, cls, nowMs);
+    if (report) {
+      var v = blankView("none", isNum(report.timeMs) ? "none-last" : "none-unreadable");
+      v.lastTimeMs = isNum(report.timeMs) ? report.timeMs : null;
+      return v;
+    }
+    if (answered(icao, iem, nws)) return blankView("none", "none-empty");
+    return blankView("unavailable", "unavailable");
+  }
+
+  // input: { station, iem, nws, now }
+  //   iem: normalizeIem() result, or nothing if never asked
+  //   nws: { KPOC: normalizeNws() result, ... }, with no entry for an airport that was not asked
+  function cardView(input) {
+    var icao = input && input.station;
+    var station = STATIONS[icao];
+    var nowMs = input && input.now;
+    if (!station) return blankView("unavailable", "unavailable");
+    var iem = input.iem;
+    var nws = input.nws;
+    var own = ownView(icao, iem, nws, nowMs);
+    if (!station.standIn || own.state === "current") return own;
+
+    var other = station.standIn.icao;
+    var report = bestReport(other, iem, nws);
+    var cls = reportClass(report, nowMs);
+    if (cls !== "none") {
+      var v = shownView(report, cls, nowMs);
+      v.state = "standin";
+      v.message = "standin";
+      v.chipAllowed = false;
+      v.stripLabel = station.standIn.name.split(" ")[0];
+      v.standIn = station.standIn;
+      return v;
+    }
+    if (own.state === "old") return own; // better an old report of its own than nothing
+    if (!answered(icao, iem, nws) && !answered(other, iem, nws)) return blankView("unavailable", "unavailable");
+    return blankView("standin-unavailable", "standin-unavailable");
+  }
+
+  // input: { taf, now } where taf is a tafFromProduct() result, or nothing if both sources failed
+  function tafView(input) {
+    var taf = input && input.taf;
+    var base = { text: null, issueMs: null, validUntilMs: null, source: null, sourceName: null };
+    if (!taf || !taf.ok) {
+      return Object.assign(base, { state: "taf-unavailable", status: "error", flag: "NO DATA", message: "taf-unavailable" });
+    }
+    base.issueMs = isNum(taf.issueMs) ? taf.issueMs : null;
+    base.validUntilMs = isNum(taf.validUntilMs) ? taf.validUntilMs : null;
+    base.source = taf.source;
+    base.sourceName = SOURCES[taf.source] || null;
+    if (tafAgeClass(taf.validUntilMs, input.now) !== "current") {
+      return Object.assign(base, { state: "taf-expired", status: "error", flag: "EXPIRED", message: "taf-expired" });
+    }
+    return Object.assign(base, { state: "taf-current", status: "ok", flag: "", message: null, text: taf.text });
+  }
+
+  return {
+    CURRENT_MS: CURRENT_MS,
+    OLD_MS: OLD_MS,
+    SOURCES: SOURCES,
+    STATIONS: STATIONS,
+    STATION_ORDER: STATION_ORDER,
+    TAF_STATION: TAF_STATION,
+    URLS: URLS,
+    normalizeRaw: normalizeRaw,
+    resolveReportTime: resolveReportTime,
+    reportTime: reportTime,
+    tafValidUntil: tafValidUntil,
+    decodeMetar: decodeMetar,
+    pickIem: pickIem,
+    pickNws: pickNws,
+    normalizeIem: normalizeIem,
+    normalizeNws: normalizeNws,
+    extractTaf: extractTaf,
+    tafFromProduct: tafFromProduct,
+    newestIemTafProduct: newestIemTafProduct,
+    newestNwsTafProduct: newestNwsTafProduct,
+    newest: newest,
+    formatAge: formatAge,
+    metarAgeClass: metarAgeClass,
+    tafAgeClass: tafAgeClass,
+    stationsNeedingNws: stationsNeedingNws,
+    cardView: cardView,
+    tafView: tafView
+  };
+});
