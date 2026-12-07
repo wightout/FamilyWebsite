@@ -863,6 +863,90 @@ tbody tr:nth-child(even){
 .cat-ifr{ background:#f8d7da; color:#721c24; border-color:#f1aeb5; }
 .cat-lifr{ background:#e8d0f0; color:#4a1568; border-color:#d3a8e8; }
 
+/* The three home fields at a glance. Each tile is a button that picks that field for the card below. */
+.glance{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:1rem;
+}
+
+.glance-tile{
+  font:inherit;
+  color:inherit;
+  text-align:left;
+  cursor:pointer;
+  background:var(--paper);
+  border:1px solid rgba(31,27,23,0.18);
+  border-radius:16px;
+  padding:0.8rem 1rem;
+  min-height:44px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:0.15rem 0.6rem;
+  align-items:center;
+  align-content:start;
+  box-shadow:0 6px 16px rgba(31,27,23,0.06);
+}
+
+/* The chosen field: a heavier border, not a colour change alone. */
+.glance-tile[aria-pressed="true"]{
+  border:3px solid var(--teal);
+  padding:calc(0.8rem - 2px) calc(1rem - 2px);
+  box-shadow:0 10px 24px rgba(31,27,23,0.14);
+}
+
+.glance-name{
+  font-family:"Playfair Display","Times New Roman",serif;
+  font-weight:600;
+  font-size:1.05rem;
+  line-height:1.7; /* as tall as the category chip, so names line up across tiles with and without one */
+}
+
+.glance-chip{
+  justify-self:end;
+  padding:0.15rem 0.55rem;
+  border-radius:999px;
+  border:1px solid transparent;
+}
+
+.glance-line,
+.glance-wind,
+.glance-sun{
+  grid-column:1 / -1;
+  font-size:0.82rem;
+  line-height:1.4;
+  color:var(--ink-soft);
+  overflow-wrap:anywhere;
+}
+
+.glance-wind{
+  color:var(--ink);
+  font-weight:600;
+}
+
+/* Wind from an old report is still shown, but it does not stand out like a current one. */
+.glance-tile[data-state="old"] .glance-wind{
+  color:var(--ink-soft);
+  font-weight:400;
+}
+
+/* Runway wind and density altitude, in plain lines under the decoded report. */
+.wx-runway{
+  margin-top:-1rem;
+  display:grid;
+  gap:0.35rem;
+}
+
+.runway-lines{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:0.2rem;
+  font-size:0.9rem;
+  line-height:1.45;
+}
+
 /* Refresh button */
 .wx-refresh-btn{
   background:none;
@@ -964,6 +1048,7 @@ tbody tr:nth-child(even){
 
 @media (max-width:600px){
   main{padding:1.5rem 6vw 3rem}
+  .glance{grid-template-columns:1fr;gap:0.6rem}
   .site-header{padding:1.5rem 6vw 0.5rem}
   .hero-actions{flex-direction:column;align-items:stretch}
   .hero-actions .primary-cta,

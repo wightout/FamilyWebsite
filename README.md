@@ -22,7 +22,7 @@ What the weather card shows:
 - As of December 2026 Cable's weather station is not reporting, so Ontario (about 6 miles southeast) stands in and is labelled.
 - Brackett only reports while its tower is open, so it shows OLD overnight.
 
-A visitor's browser contacts those two weather hosts and sunrise-sunset.org directly. No keys and no accounts.
+A visitor's browser contacts those two weather hosts directly. No keys and no accounts. Sun times are worked out on the page from each field's position, with no request to anyone.
 
 ## Events
 
