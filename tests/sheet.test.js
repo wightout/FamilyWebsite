@@ -187,3 +187,17 @@ test("logbook: over-long text is cut", () => {
   assert.ok(got.entries[0].name.length <= 120);
   assert.ok(got.entries[0].memory.length <= 600);
 });
+
+test("events: a quote left open in the sheet text is a failed load, not a mangled list", () => {
+  const got = C.eventsFromSheet('title,date\nA,2026-12-01\n"B,2026-12-02\nC,2026-12-03');
+  assert.equal(got.ok, false);
+  assert.deepEqual(got.events, []);
+  assert.equal(C.logbookFromSheet('name,date\n"A,2026-12-01\n').ok, false);
+});
+
+test("events: a time stuck on the end of the date is taken off, so the date can be read", () => {
+  const got = C.eventsFromSheet("title,date\nA,12/05/2026 19:00:00\nB,2026-12-05 7:00 PM\nC,\"Saturday, Dec 5, 2026\"\nD,1/2/2027 9:05\n");
+  assert.deepEqual(got.events.map((e) => e.date), ["12/05/2026", "2026-12-05", "Saturday, Dec 5, 2026", "1/2/2027"]);
+  got.events.forEach((e) => assert.ok(C.parseEventDate(e.date), e.date));
+  assert.equal(C.logbookFromSheet("name,date\nA,12/05/2026 19:00:00\n").entries[0].date, "12/05/2026");
+});

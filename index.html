@@ -813,7 +813,8 @@
       const el = document.getElementById(id);
       if (!el) return;
       const text = source === "sheet" ? "From the family sheet."
-        : source === "fallback" ? "The family sheet could not be reached. Showing the saved list."
+        : source === "fallback" ? "The family sheet could not be read. Showing the saved list."
+        : source === "failed" ? "The family sheet and the saved list could not be read."
         : "";
       el.textContent = text;
       el.hidden = !text;
@@ -1009,13 +1010,16 @@
       }
       if (!seedEntries) {
         seedEntries = [];
+        let fileRead = false;
         try {
           const r = await fetch("data/logbook.json", { cache: "no-store" });
           if (r.ok) {
             const data = await r.json();
             seedEntries = Array.isArray(data.entries) ? data.entries : [];
+            fileRead = true;
           }
         } catch { /* fetch failed, use empty */ }
+        if (source === "fallback" && !fileRead) source = "failed";
       }
       showSource("logbookSource", source);
 

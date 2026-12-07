@@ -53,6 +53,7 @@ const SHEET = { events: "", logbook: "", form: "" };
 - Only the published address goes in this repo. The sheet's own edit address and the form's edit address never do. The page refuses any other kind of address and carries on with the saved files.
 - The page reads only the columns named above. A timestamp, an email column or anything else in the tab is never shown.
 - If the sheet cannot be reached, shows an error, or has no rows, the page shows the saved files and says so under the list.
+- Write dates like `2027-01-16`, `1/16/2027` or `Jan 16, 2027`. An event whose date the page cannot read stays at the end of the upcoming list until the date is fixed.
 - A change in the sheet takes a few minutes to reach the page. So does unticking a row.
 - With a form address set, "Add A Flight Memory" becomes a button that opens the form.
 

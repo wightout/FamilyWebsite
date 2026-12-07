@@ -669,7 +669,12 @@
   // Reads spreadsheet (.csv file) text into rows of cells. Quotes may hold commas, doubled quotes and
   // line breaks. Blank lines are dropped.
   function parseCsv(text) {
-    if (typeof text !== "string") return [];
+    return readCsv(text).rows;
+  }
+
+  // The rows, plus whether the text ended inside an open quote (a sign the text is damaged).
+  function readCsv(text) {
+    if (typeof text !== "string") return { rows: [], open: false };
     var rows = [];
     var row = [];
     var cell = "";
@@ -700,7 +705,7 @@
       }
     }
     if (cell !== "" || row.length) endRow();
-    return rows;
+    return { rows: rows, open: quoted };
   }
 
   function sheetCell(value, max) {
@@ -715,13 +720,20 @@
     return /^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname) ? url.href : "";
   }
 
+  // A date-and-time answer ("12/05/2026 19:00:00") keeps only the date, which the page can then read.
+  function dateOnly(value) {
+    return value.replace(/\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?$/i, "");
+  }
+
   // Picks the named columns out of the sheet text. Only those columns are ever read: a timestamp, an
   // email address or anything else in the sheet never reaches the page.
   // Gives { ok: true, rows: [{ column: text }] } or { ok: false, reason }.
   function sheetTable(text, columns, required) {
     if (typeof text !== "string" || !text.trim()) return { ok: false, reason: "the reply was empty" };
     if (text.trim().charAt(0) === "<") return { ok: false, reason: "the reply was a web page, not the sheet" };
-    var rows = parseCsv(text);
+    var read = readCsv(text);
+    var rows = read.rows;
+    if (read.open) return { ok: false, reason: "the sheet text is damaged (a quote was left open)" };
     if (!rows.length) return { ok: false, reason: "the reply was empty" };
     var at = {};
     rows[0].forEach(function (heading, index) {
@@ -757,7 +769,7 @@
         return {
           id: "sheet-" + (index + 1),
           title: row.title,
-          date: row.date || "",
+          date: dateOnly(row.date || ""),
           time: row.time || "",
           venue: row.venue || "",
           city: row.city || "",
@@ -780,7 +792,7 @@
         return {
           id: "sheet-" + (index + 1),
           name: row.name,
-          date: row.date || "",
+          date: dateOnly(row.date || ""),
           location: row.location || "",
           aircraft: row.aircraft || "",
           duration: row.duration || "",
