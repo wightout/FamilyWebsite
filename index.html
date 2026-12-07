@@ -53,6 +53,7 @@
         <h3>Local METAR &amp; TAF</h3>
         <p>The latest weather report (METAR) for each home field and the nearest forecast (TAF), read fresh from the source each time this page opens.</p>
       </div>
+      <div class="glance" id="glance" role="group" aria-label="Home fields" hidden></div>
       <div class="wx-single">
         <div class="wx-select">
           <label for="airportSelect">Choose airport</label>
@@ -96,6 +97,7 @@
         </article>
       </div>
       <div class="wx-decoded" id="wxDecoded" hidden></div>
+      <div class="wx-runway" id="wxRunway" hidden></div>
       <p class="fineprint" id="wxUpdated"><span id="wxUpdatedText">Last checked: not yet</span>
         <button class="wx-refresh-btn" id="wxRefresh" type="button" title="Refresh weather" aria-label="Refresh weather data">↻ Refresh</button>
       </p>
@@ -108,8 +110,9 @@
         <p>Civil twilight times for your nearest airports, for planning a flight in daylight.</p>
       </div>
       <div class="sun-grid" id="sunGrid">
-        <p class="wx-text">Loading sun data…</p>
+        <p class="wx-text">Working out sun times...</p>
       </div>
+      <p class="fineprint" id="sunDay">Times are Pacific time.</p>
     </section>
 
     <section class="hero">
@@ -313,12 +316,6 @@
       return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
 
-    const airportData = {
-      KPOC: { name: "Brackett Field", lat: 34.0917, lng: -117.7831 },
-      KCCB: { name: "Cable Airport", lat: 34.1114, lng: -117.6878 },
-      KRAL: { name: "Riverside Municipal", lat: 33.9519, lng: -117.4451 }
-    };
-    const stations = Object.keys(airportData);
     const REFRESH_INTERVAL = 5 * 60 * 1000;
     const REQUEST_TIMEOUT = 8000;   // each weather report request
     const TAF_TIMEOUT = 5000;       // each leg of the forecast chain (up to four legs)
@@ -347,12 +344,19 @@
     const updatedTextEl = document.getElementById("wxUpdatedText");
     const decodedEl = document.getElementById("wxDecoded");
     const refreshBtn = document.getElementById("wxRefresh");
+    const glanceEl = document.getElementById("glance");
+    const runwayEl = document.getElementById("wxRunway");
+    const sunGridEl = document.getElementById("sunGrid");
 
     // The weather rules live in js/core.js (tested with npm test). This script only fetches and paints.
     const Core = window.VRCore;
     const coreReady = !!Core && ["cardView", "tafView", "normalizeIem", "normalizeNws", "stationsNeedingNws",
       "tafFromProduct", "tafAgeClass", "newestIemTafProduct", "newestNwsTafProduct", "formatAge",
       "URLS", "STATIONS", "TAF_STATION"].every(function(k) { return Core[k] !== undefined; });
+    // The strip, the runway lines and the sun times are extras. If an older copy of the module is still
+    // cached, they stay off and the weather card carries on.
+    const glanceReady = coreReady && ["HOME_FIELDS", "glanceTiles", "runwayNotes", "sunTimesAhead", "countdown"]
+      .every(function(k) { return Core[k] !== undefined; });
 
     // What the sources last told us. Each source keeps its last good answer until it gives a new one.
     const wx = { iem: undefined, nws: {}, taf: undefined, metarReady: false, tafReady: false,
@@ -360,6 +364,32 @@
                  retried: false, retryTimer: null };
 
     function setStatus(block, status) { if (block) block.dataset.status = status; }
+
+    // The field's name comes from the airport menu, so it is there even if the module is not.
+    function fieldName(code) {
+      const option = Array.from(select.options).find(function(o) { return o.value === code; });
+      return option ? option.textContent.replace(/ *[(][A-Z0-9]+[)] *$/, "") : code;
+    }
+
+    // True while the first answer for this airport, or for its stand-in, is still on its way.
+    function fieldWaiting(code) {
+      if (!wx.metarReady) return true;
+      const backup = Core.STATIONS[code] && Core.STATIONS[code].standIn;
+      const waitingOn = function(icao) { return wx.nwsPending.has(icao) && wx.nws[icao] === undefined; };
+      return waitingOn(code) || !!(backup && waitingOn(backup.icao));
+    }
+
+    function setAttr(el, name, value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }
+    function putPart(el, text) {
+      put(el, text || "");
+      if (el.hidden !== !text) el.hidden = !text;
+    }
+    function para(className, text) {
+      const p = document.createElement("p");
+      p.className = className;
+      p.textContent = text;
+      return p;
+    }
 
     // Only touch the page when the words change, so the 15-second tick stays quiet.
     function put(el, text) { if (el && el.textContent !== text) el.textContent = text; }
@@ -458,7 +488,7 @@
     /* ---------- METAR block ---------- */
     function paintMetar() {
       const code = select.value;
-      const info = airportData[code] || { name: code };
+      const info = { name: fieldName(code) };
       const short = info.name.split(" ")[0];
       put(nameEl, info.name);
       put(identEl, code);
@@ -478,9 +508,8 @@
       // Still waiting on the first answer for this airport (or its stand-in) from the backup source:
       // keep saying Loading instead of "no report".
       const backup = Core.STATIONS[code] && Core.STATIONS[code].standIn;
-      const waitingOn = function(icao) { return wx.nwsPending.has(icao) && wx.nws[icao] === undefined; };
       const view = wx.metarReady ? Core.cardView({ station: code, iem: wx.iem, nws: wx.nws, now: Date.now() }) : null;
-      if (!view || (!view.raw && (waitingOn(code) || (backup && waitingOn(backup.icao))))) {
+      if (!view || (!view.raw && fieldWaiting(code))) {
         setStatus(metarBlock, "loading");
         put(metarFlagEl, "");
         put(metarAgeEl, "");
@@ -573,6 +602,83 @@
       putLine(tafMsgEl, line);
     }
 
+    /* ---------- Runway wind and density altitude, under the decoded report ---------- */
+    function paintRunway() {
+      if (!runwayEl) return;
+      const code = select.value;
+      let notes = glanceReady && wx.metarReady
+        ? Core.runwayNotes({ station: code, iem: wx.iem, nws: wx.nws, now: Date.now() }) : null;
+      // While the card still says Loading, do not get ahead of it.
+      if (notes && notes.state !== "shown" && fieldWaiting(code)) notes = null;
+      const sig = JSON.stringify(notes);
+      if (runwayEl.dataset.sig === sig) return;
+      runwayEl.dataset.sig = sig;
+      runwayEl.replaceChildren();
+      runwayEl.hidden = !notes;
+      if (!notes) return;
+      runwayEl.appendChild(para("decoded-label", "Runway wind and density altitude"));
+      if (notes.state !== "shown") {
+        runwayEl.appendChild(para("wx-note", notes.message));
+        return;
+      }
+      const list = document.createElement("ul");
+      list.className = "runway-lines";
+      notes.lines.concat(notes.density ? [notes.density] : []).forEach(function(text) {
+        const li = document.createElement("li");
+        li.textContent = text;
+        list.appendChild(li);
+      });
+      runwayEl.appendChild(list);
+      runwayEl.appendChild(para("wx-note", notes.basis + " " + notes.caution));
+    }
+
+    /* ---------- The three home fields at a glance ---------- */
+    const glanceButtons = {};
+    function buildGlance() {
+      Core.HOME_FIELDS.forEach(function(icao) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "glance-tile";
+        ["name", "chip", "line", "wind", "sun"].forEach(function(part) {
+          const span = document.createElement("span");
+          span.className = "glance-" + part;
+          button.appendChild(span);
+        });
+        // The menu holds the choice. The strip and the card both read it, so they cannot disagree.
+        button.addEventListener("click", function() { select.value = icao; paintField(); });
+        glanceEl.appendChild(button);
+        glanceButtons[icao] = button;
+      });
+      glanceEl.hidden = false;
+    }
+
+    function paintGlance() {
+      if (!glanceEl || !glanceReady) return;
+      if (!glanceEl.firstChild) buildGlance();
+      const pending = {};
+      Core.HOME_FIELDS.forEach(function(icao) { pending[icao] = fieldWaiting(icao); });
+      Core.glanceTiles({ iem: wx.iem, nws: wx.nws, now: Date.now(), pending: pending }).forEach(function(tile) {
+        const button = glanceButtons[tile.icao];
+        const part = button.children;
+        setAttr(button, "data-state", tile.state);
+        setAttr(button, "aria-pressed", String(select.value === tile.icao));
+        setAttr(button, "aria-label", tile.label);
+        putPart(part[0], tile.short);
+        putPart(part[1], tile.chip);
+        const chipClass = "glance-chip" + (tile.chip ? " flight-cat cat-" + tile.chip.toLowerCase() : "");
+        if (part[1].className !== chipClass) part[1].className = chipClass;
+        putPart(part[2], tile.line);
+        putPart(part[3], tile.wind);
+        putPart(part[4], tile.daylightText);
+      });
+    }
+
+    function paintField() {
+      paintMetar();
+      paintRunway();
+      paintGlance();
+    }
+
     function paintUpdated() {
       const when = wx.checkedAt ? localTime(wx.checkedAt) : (wx.finishedAt ? "no answer yet" : "not yet");
       putLine(updatedTextEl, [
@@ -582,9 +688,10 @@
     }
 
     function paintWeather() {
-      paintMetar();
+      paintField();
       paintTaf();
       paintUpdated();
+      paintSun();
     }
 
     /* ---------- Fetching ---------- */
@@ -687,33 +794,73 @@
     }
 
     /* ---------- Sunrise / Sunset ---------- */
-    async function loadSunData() {
-      const grid = document.getElementById("sunGrid");
-      if (!grid) return;
+    // Worked out on this page from each field's position (Core.sunTimes). No request to anyone.
+    // The same figures feed the strip's countdown, so the two always agree.
+    function fieldClock(ms) {
+      return new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+    }
 
-      const cards = await Promise.all(stations.map(async (code) => {
-        const { name, lat, lng } = airportData[code];
-        try {
-          const r = await fetch(`https://api.sunrise-sunset.org/json?lat=${lat}&lng=${lng}&formatted=0`);
-          const data = await r.json();
-          if (data.status !== "OK") throw new Error("API error");
-          const res = data.results;
-          const fmt = (iso) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-          return `<article class="sun-card">
-            <h4>${name} <span class="wx-ident">${code}</span></h4>
-            <div class="sun-times">
-              <div><span class="sun-label">Dawn</span><span class="sun-value">${fmt(res.civil_twilight_begin)}</span></div>
-              <div><span class="sun-label">Sunrise</span><span class="sun-value">${fmt(res.sunrise)}</span></div>
-              <div><span class="sun-label">Sunset</span><span class="sun-value">${fmt(res.sunset)}</span></div>
-              <div><span class="sun-label">Dusk</span><span class="sun-value">${fmt(res.civil_twilight_end)}</span></div>
-              <div><span class="sun-label">Day length</span><span class="sun-value">${Math.floor(res.day_length/3600)}h ${Math.floor((res.day_length%3600)/60)}m</span></div>
-            </div>
-          </article>`;
-        } catch {
-          return `<article class="sun-card"><h4>${name} <span class="wx-ident">${code}</span></h4><p class="wx-text">Unable to load sun data.</p></article>`;
+    function sunRow(label, value) {
+      const row = document.createElement("div");
+      const name = document.createElement("span");
+      name.className = "sun-label";
+      name.textContent = label;
+      const figure = document.createElement("span");
+      figure.className = "sun-value";
+      figure.textContent = value;
+      row.appendChild(name);
+      row.appendChild(figure);
+      return row;
+    }
+
+    function paintSun() {
+      if (!sunGridEl) return;
+      if (!glanceReady) {
+        if (sunGridEl.dataset.sig === "off") return;
+        sunGridEl.dataset.sig = "off";
+        sunGridEl.replaceChildren(para("wx-text", "Sun times did not load. Reload the page."));
+        return;
+      }
+      const now = Date.now();
+      const fields = Core.HOME_FIELDS.map(function(icao) {
+        const station = Core.STATIONS[icao];
+        return { station: station, times: Core.sunTimesAhead(station.lat, station.lon, now) };
+      });
+      // The figures only change when the day shown moves on, so most ticks stop here.
+      const sig = JSON.stringify(fields.map(function(f) { return f.times; }));
+      if (sunGridEl.dataset.sig === sig) return;
+      sunGridEl.dataset.sig = sig;
+      sunGridEl.replaceChildren();
+      // Say which day these are: after dark the section moves on to tomorrow.
+      const first = fields.find(function(f) { return f.times.sunriseMs !== null; });
+      put(document.getElementById("sunDay"), first
+        ? "Times for " + new Date(first.times.sunriseMs).toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", timeZone: "America/Los_Angeles" }) + ", Pacific time."
+        : "Times are Pacific time.");
+      fields.forEach(function(field) {
+        const t = field.times;
+        const card = document.createElement("article");
+        card.className = "sun-card";
+        const heading = document.createElement("h4");
+        heading.appendChild(document.createTextNode(field.station.name + " "));
+        const ident = document.createElement("span");
+        ident.className = "wx-ident";
+        ident.textContent = field.station.icao;
+        heading.appendChild(ident);
+        card.appendChild(heading);
+        if (t.sunriseMs === null || t.sunsetMs === null) {
+          card.appendChild(para("wx-text", "Sun times are not available."));
+        } else {
+          const rows = document.createElement("div");
+          rows.className = "sun-times";
+          if (t.dawnMs !== null) rows.appendChild(sunRow("Dawn", fieldClock(t.dawnMs)));
+          rows.appendChild(sunRow("Sunrise", fieldClock(t.sunriseMs)));
+          rows.appendChild(sunRow("Sunset", fieldClock(t.sunsetMs)));
+          if (t.duskMs !== null) rows.appendChild(sunRow("Dusk", fieldClock(t.duskMs)));
+          rows.appendChild(sunRow("Day length", Core.countdown(t.sunsetMs - t.sunriseMs)));
+          card.appendChild(rows);
         }
-      }));
-      grid.innerHTML = cards.join("");
+        sunGridEl.appendChild(card);
+      });
     }
 
     /* ---------- Events ---------- */
@@ -839,11 +986,10 @@
       }
     }
 
-    select.addEventListener("change", paintMetar);
+    select.addEventListener("change", paintField);
     refreshBtn.addEventListener("click", function() { loadWeather(); });
     paintWeather();
     loadWeather();
-    loadSunData();
     loadEvents();
     // The tick only re-reads the clock: a report turns OLD on time without a new request.
     setInterval(function() { if (!document.hidden) paintWeather(); }, 15000);
