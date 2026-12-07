@@ -1,0 +1,59 @@
+[
+  {
+    "code": "KAVX",
+    "name": "Catalina Airport",
+    "city": "Avalon, CA",
+    "lat": 33.4049972,
+    "lon": -118.4157694,
+    "link": "https://example.org/catalina",
+    "restaurants": [
+      { "name": "Sample Island Grill", "link": "https://example.org/catalina", "description": "Made-up entry for tests. Same link as the airport." }
+    ]
+  },
+  {
+    "code": "KCNO",
+    "name": "Chino Airport",
+    "city": "Chino, CA",
+    "lat": 33.9747793,
+    "lon": -117.6364828,
+    "link": "https://example.org/chino",
+    "restaurants": [
+      { "name": "Sample Hangar Cafe", "link": "https://example.org/sample-hangar-cafe", "description": "Made-up entry for tests." },
+      { "name": "Second Sample Diner", "description": "No link on this one." }
+    ]
+  },
+  {
+    "code": "KPOC",
+    "name": "Brackett Field",
+    "city": "La Verne, CA",
+    "lat": 34.0917,
+    "lon": -117.7818,
+    "restaurants": [
+      { "name": "Sample Home Field Diner", "link": "http://example.org/not-secure", "description": "Its link is not https, so it is dropped." }
+    ]
+  },
+  {
+    "code": "XXXX",
+    "name": "No Fix Field",
+    "city": "Nowhere, CA",
+    "link": "javascript:alert(1)",
+    "restaurants": [
+      { "name": "Sample Cafe With No Position", "link": "javascript:alert(1)", "description": "No coordinates on this airport." },
+      { "name": "", "description": "No name, so it is dropped." }
+    ]
+  },
+  {
+    "code": "KZZZ",
+    "name": "",
+    "lat": 34,
+    "lon": -117,
+    "restaurants": [ { "name": "Orphan Sample Cafe" } ]
+  },
+  {
+    "code": "KYYY",
+    "name": "Nothing To Eat Field",
+    "lat": 34,
+    "lon": -117.5,
+    "restaurants": []
+  }
+]
