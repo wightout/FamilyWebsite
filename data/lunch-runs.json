@@ -1,1 +1,99 @@
-[]
+[
+  {
+    "code": "KPOC",
+    "name": "Brackett Field",
+    "city": "La Verne, CA",
+    "lat": 34.0917,
+    "lon": -117.7818,
+    "link": "https://pw.lacounty.gov/core-service-areas/transportation/los-angeles-county-airports/brackett-field-airport/",
+    "restaurants": [
+      {
+        "name": "Norm's Hangar Coffee Shop"
+      }
+    ]
+  },
+  {
+    "code": "KCNO",
+    "name": "Chino Airport",
+    "city": "Chino, CA",
+    "lat": 33.9748,
+    "lon": -117.6365,
+    "link": "https://airports.sbcounty.gov/chino-airport/",
+    "restaurants": [
+      {
+        "name": "Flo's Airport Cafe"
+      }
+    ]
+  },
+  {
+    "code": "KAJO",
+    "name": "Corona Municipal Airport",
+    "city": "Corona, CA",
+    "lat": 33.8977,
+    "lon": -117.6024,
+    "link": "https://www.coronaca.gov/departments/corona-airport",
+    "restaurants": [
+      {
+        "name": "Corona Airport Cafe",
+        "link": "https://coronaairportcafe.com/",
+        "description": "Open 7 AM to 3 PM, seven days a week."
+      }
+    ]
+  },
+  {
+    "code": "KFUL",
+    "name": "Fullerton Municipal Airport",
+    "city": "Fullerton, CA",
+    "lat": 33.872,
+    "lon": -117.9798,
+    "link": "https://www.cityoffullerton.com/government/departments/airport/airport-services",
+    "restaurants": [
+      {
+        "name": "Wings Cafe",
+        "description": "Open 7 AM to 2 PM, seven days a week."
+      }
+    ]
+  },
+  {
+    "code": "KRIR",
+    "name": "Flabob Airport",
+    "city": "Riverside, CA",
+    "lat": 33.9888,
+    "lon": -117.4099,
+    "link": "https://www.flabobairport.org/",
+    "restaurants": [
+      {
+        "name": "Flabob Airport Cafe",
+        "link": "https://www.flabobairport.org/flabob-cafe/",
+        "description": "Open 7 AM to 3 PM, seven days a week."
+      }
+    ]
+  },
+  {
+    "code": "KRAL",
+    "name": "Riverside Municipal Airport",
+    "city": "Riverside, CA",
+    "lat": 33.9519,
+    "lon": -117.4451,
+    "link": "https://riversideca.gov/airport/airport-directory",
+    "restaurants": [
+      {
+        "name": "Riverside Airport Cafe"
+      }
+    ]
+  },
+  {
+    "code": "KAVX",
+    "name": "Catalina Airport",
+    "city": "Avalon, CA",
+    "lat": 33.405,
+    "lon": -118.4158,
+    "link": "https://catalinaconservancy.org/recreation/airport-in-the-sky/",
+    "restaurants": [
+      {
+        "name": "Airport in the Sky Restaurant",
+        "description": "Open daily for breakfast and lunch."
+      }
+    ]
+  }
+]
