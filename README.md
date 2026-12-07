@@ -28,6 +28,34 @@ A visitor's browser contacts those two weather hosts and sunrise-sunset.org dire
 
 Events live in `data/events.json`. Write the date as `Saturday, Mar 22, 2026` (the weekday is optional). The page sorts them itself: an event moves to "Past events" the day after it happens, and when nothing is coming up the page says so. "Share the Calendar" downloads a calendar file (.ics) of the upcoming ones only.
 
+## Events and logbook from a Google Sheet
+
+Out of the box the page reads `data/events.json` and `data/logbook.json`. It can read a Google Sheet instead, so nobody has to edit a file to add an event or a flight. Nothing is switched on until an address is pasted into the three settings near the top of the page script in `index.html`:
+
+```js
+const SHEET = { events: "", logbook: "", form: "" };
+```
+
+**Setting up the sheet**
+
+1. Make a Google Form for flights. In its settings, do not collect email addresses. Give every question a length limit.
+2. The form writes to a "Responses" tab. Never publish that tab.
+3. Add two more tabs, "Events" and "Logbook", holding only these columns, with the names in the first row:
+   - Events: `title`, `date`, `time`, `venue`, `city`, `description`, `link`, `tags`
+   - Logbook: `name`, `date`, `location`, `aircraft`, `duration`, `memory`
+4. Fill those tabs only with rows you have approved. Add an "Approved" tick box on the Responses tab and copy over only ticked rows.
+5. File, Share, Publish to web. Pick the one tab, not "Entire document", and "Comma-separated values (.csv)". Do this once per tab.
+6. Paste each address into `SHEET`. It looks like `https://docs.google.com/spreadsheets/d/e/.../pub?gid=0&single=true&output=csv`. The form address is the one ending in `/viewform`.
+
+**What to know**
+
+- A published tab is public. Anyone with the address can read it. Keep children's full names, home details and travel plans out of it.
+- Only the published address goes in this repo. The sheet's own edit address and the form's edit address never do. The page refuses any other kind of address and carries on with the saved files.
+- The page reads only the columns named above. A timestamp, an email column or anything else in the tab is never shown.
+- If the sheet cannot be reached, shows an error, or has no rows, the page shows the saved files and says so under the list.
+- A change in the sheet takes a few minutes to reach the page. So does unticking a row.
+- With a form address set, "Add A Flight Memory" becomes a button that opens the form.
+
 ## Running it on your computer
 
 The page loads its data files over the network, so opening `index.html` straight from the disk does not work. Start a small web server in this folder:
