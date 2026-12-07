@@ -1,4 +1,4 @@
-/* Velvet Runway shared weather logic.
+/* Velvet Runway shared logic: weather and events.
    Plain functions only: no page access and no network.
    In a browser this file defines one global, VRCore. Under Node it is a module (see tests/core.test.js). */
 (function (root, factory) {
@@ -520,6 +520,120 @@
     return Object.assign(base, { state: "taf-current", status: "ok", flag: "", message: null, text: taf.text });
   }
 
+  /* ---------- events ---------- */
+
+  var EMPTY_EVENTS = "No upcoming events right now.";
+  var MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+  function daysInMonth(year, month) {
+    if (month === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+    return month === 4 || month === 6 || month === 9 || month === 11 ? 30 : 31;
+  }
+
+  function validDate(year, month, day) {
+    if (!(year >= 1900 && year <= 2200) || !(month >= 1 && month <= 12)) return null;
+    if (!(day >= 1 && day <= daysInMonth(year, month))) return null;
+    return { year: year, month: month, day: day };
+  }
+
+  // Reads "Saturday, Mar 22, 2026" (weekday optional, month short or long), "2026-03-22" or "3/22/2026".
+  // Done by hand: browsers do not agree on how to read the first form. Anything else gives null.
+  function parseEventDate(text) {
+    if (typeof text !== "string") return null;
+    var s = text.trim();
+    var m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return validDate(+m[1], +m[2], +m[3]);
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (m) return validDate(+m[3], +m[1], +m[2]);
+    m = s.match(/^(?:[A-Za-z]+\.?,?\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})$/);
+    if (!m) return null;
+    var month = MONTHS[m[1].slice(0, 3).toLowerCase()];
+    return month ? validDate(+m[3], month, +m[2]) : null;
+  }
+
+  function dayNumber(d) { return d.year * 10000 + d.month * 100 + d.day; }
+
+  // Past only once its own day is over, by the clock of the device showing the page.
+  // An event whose date cannot be read is never called past.
+  function eventIsPast(event, now) {
+    var d = parseEventDate(event && event.date);
+    if (!d) return false;
+    var n = new Date(now);
+    if (isNaN(n.getTime())) return false;
+    return dayNumber(d) < n.getFullYear() * 10000 + (n.getMonth() + 1) * 100 + n.getDate();
+  }
+
+  // { upcoming: soonest first with undated ones last, past: most recent first }
+  function splitEvents(events, now) {
+    var upcoming = [], undated = [], past = [];
+    (Array.isArray(events) ? events : []).forEach(function (event, i) {
+      if (!event) return;
+      var d = parseEventDate(event.date);
+      var row = { event: event, day: d ? dayNumber(d) : 0, i: i };
+      if (!d) undated.push(row);
+      else if (eventIsPast(event, now)) past.push(row);
+      else upcoming.push(row);
+    });
+    upcoming.sort(function (a, b) { return a.day - b.day || a.i - b.i; });
+    past.sort(function (a, b) { return b.day - a.day || a.i - b.i; });
+    var bare = function (row) { return row.event; };
+    return { upcoming: upcoming.concat(undated).map(bare), past: past.map(bare) };
+  }
+
+  function comingUpText(count) {
+    if (!(count > 0)) return EMPTY_EVENTS;
+    return count === 1 ? "1 event" : count + " events";
+  }
+
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function icsDay(d) { return d.year + pad2(d.month) + pad2(d.day); }
+  function dayAfter(d) {
+    if (d.day < daysInMonth(d.year, d.month)) return { year: d.year, month: d.month, day: d.day + 1 };
+    return d.month < 12 ? { year: d.year, month: d.month + 1, day: 1 } : { year: d.year + 1, month: 1, day: 1 };
+  }
+  function icsText(value) {
+    return String(value || "").replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\r?\n/g, "\\n");
+  }
+
+  function icsStamp(ms) {
+    var d = new Date(ms);
+    return d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) + "T" +
+      pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + "Z";
+  }
+
+  // A calendar file (.ics) of all-day events. Events with no readable date are left out.
+  // nowMs is the time stamped on each event; it defaults to the clock.
+  function buildIcs(events, nowMs) {
+    var stamp = icsStamp(isNum(nowMs) ? nowMs : Date.now());
+    var lines = [
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "PRODID:-//Velvet Runway//Family Aviation Calendar//EN",
+      "CALSCALE:GREGORIAN",
+      "METHOD:PUBLISH",
+      "X-WR-CALNAME:Velvet Runway Events",
+      "X-WR-TIMEZONE:America/Los_Angeles"
+    ];
+    (Array.isArray(events) ? events : []).forEach(function (event, i) {
+      var d = parseEventDate(event && event.date);
+      if (!d) return;
+      var id = event.id !== undefined && event.id !== null && event.id !== "" ? event.id : "n" + (i + 1) + "-" + icsDay(d);
+      var where = [event.venue, event.city].filter(Boolean).join(", ");
+      lines.push("BEGIN:VEVENT");
+      lines.push("UID:velvetrunway-event-" + id + "@velvetrunway");
+      lines.push("DTSTAMP:" + stamp);
+      lines.push("DTSTART;VALUE=DATE:" + icsDay(d));
+      lines.push("DTEND;VALUE=DATE:" + icsDay(dayAfter(d)));
+      lines.push("SUMMARY:" + icsText(event.title));
+      if (event.description) lines.push("DESCRIPTION:" + icsText(event.description));
+      if (where) lines.push("LOCATION:" + icsText(where));
+      if (event.url) lines.push("URL:" + event.url);
+      lines.push("END:VEVENT");
+    });
+    lines.push("END:VCALENDAR");
+    return lines.join("\r\n");
+  }
+
   return {
     CURRENT_MS: CURRENT_MS,
     OLD_MS: OLD_MS,
@@ -547,6 +661,12 @@
     tafAgeClass: tafAgeClass,
     stationsNeedingNws: stationsNeedingNws,
     cardView: cardView,
-    tafView: tafView
+    tafView: tafView,
+    EMPTY_EVENTS: EMPTY_EVENTS,
+    parseEventDate: parseEventDate,
+    eventIsPast: eventIsPast,
+    splitEvents: splitEvents,
+    comingUpText: comingUpText,
+    buildIcs: buildIcs
   };
 });

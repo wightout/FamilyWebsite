@@ -744,3 +744,122 @@ test("decode: funnel clouds, squalls and dust are not dropped", () => {
   assert.equal(wxOf("SS"), "Sandstorm");
   assert.equal(wxOf("-RA SQ"), "Light Rain, Squalls");
 });
+
+/* ---------- events ---------- */
+
+const at = (y, m, d, hh, mm) => new Date(y, m - 1, d, hh || 0, mm || 0).getTime();   // local time
+const ev = (id, date, extra) => Object.assign({ id: String(id), title: "Event " + id, date: date }, extra || {});
+
+test("event date: the page's own format is read by hand", () => {
+  assert.deepEqual(C.parseEventDate("Saturday, Mar 22, 2026"), { year: 2026, month: 3, day: 22 });
+  assert.deepEqual(C.parseEventDate("Mar 22, 2026"), { year: 2026, month: 3, day: 22 });
+  assert.deepEqual(C.parseEventDate("Sunday, September 6, 2026"), { year: 2026, month: 9, day: 6 });
+  assert.deepEqual(C.parseEventDate("Sat, Sept. 5 2026"), { year: 2026, month: 9, day: 5 });
+  assert.deepEqual(C.parseEventDate("2026-03-22"), { year: 2026, month: 3, day: 22 });
+  assert.deepEqual(C.parseEventDate("3/22/2026"), { year: 2026, month: 3, day: 22 });
+});
+
+test("event date: junk, missing and impossible dates come back as nothing and never throw", () => {
+  for (const bad of ["", "soon", "Saturday", "Mar 2026", "Feb 30, 2026", "Foo 12, 2026", "13/45/2026", null, undefined, 42, {}]) {
+    assert.equal(C.parseEventDate(bad), null, String(bad));
+  }
+});
+
+test("event past: an event is past only after the end of its own day", () => {
+  const e = ev(1, "Saturday, Mar 22, 2026");
+  assert.equal(C.eventIsPast(e, at(2026, 3, 22, 15, 0)), false);
+  assert.equal(C.eventIsPast(e, at(2026, 3, 22, 23, 59)), false);
+  assert.equal(C.eventIsPast(e, at(2026, 3, 23, 0, 1)), true);
+  assert.equal(C.eventIsPast(e, at(2026, 3, 21, 9, 0)), false);
+  assert.equal(C.eventIsPast(ev(2, "Sunday, Mar 21, 2026"), at(2026, 3, 22, 15, 0)), true);
+  assert.equal(C.eventIsPast(ev(3, "Thursday, Dec 31, 2026"), at(2027, 1, 1, 0, 1)), true);
+});
+
+test("event past: an unreadable or missing date is treated as not past", () => {
+  const now = at(2026, 12, 6, 12, 0);
+  assert.equal(C.eventIsPast(ev(1, "sometime in spring"), now), false);
+  assert.equal(C.eventIsPast({ id: "2", title: "No date" }, now), false);
+  assert.equal(C.eventIsPast(null, now), false);
+});
+
+test("event split: upcoming soonest first, past most recent first, undated last", () => {
+  const now = at(2026, 6, 15, 12, 0);
+  const list = [
+    ev("a", "Saturday, Mar 22, 2026"),
+    ev("b", "Saturday, Jul 18, 2026"),
+    ev("c", "to be announced"),
+    ev("d", "Monday, Jun 15, 2026"),
+    ev("e", "Sunday, Jun 14, 2026"),
+    { id: "f", title: "No date at all" },
+    ev("g", "Friday, Jul 3, 2026")
+  ];
+  const split = C.splitEvents(list, now);
+  assert.deepEqual(split.upcoming.map((e) => e.id), ["d", "g", "b", "c", "f"]);
+  assert.deepEqual(split.past.map((e) => e.id), ["e", "a"]);
+  assert.equal(list[0].id, "a", "the list handed in is left alone");
+});
+
+test("event split: all past gives nothing upcoming, and a bad list gives two empty lists", () => {
+  const spring = ["Saturday, Mar 22, 2026", "Sunday, Mar 29, 2026", "Friday, Apr 3, 2026", "Saturday, Apr 11, 2026"];
+  const all = C.splitEvents(spring.map((d, i) => ev(i + 1, d)), at(2026, 12, 6, 12, 0));
+  assert.equal(all.upcoming.length, 0);
+  assert.deepEqual(all.past.map((e) => e.id), ["4", "3", "2", "1"]);
+  for (const bad of [null, undefined, "x", {}]) {
+    assert.deepEqual(C.splitEvents(bad, Date.now()), { upcoming: [], past: [] });
+  }
+});
+
+test("event count: the hero line counts every upcoming event, this month or not", () => {
+  const now = at(2026, 6, 15, 12, 0);
+  const split = C.splitEvents([ev(1, "Jun 20, 2026"), ev(2, "Jun 27, 2026"), ev(3, "Jul 4, 2026"), ev(4, "Jun 1, 2026")], now);
+  assert.equal(C.comingUpText(split.upcoming.length), "3 events");
+  assert.equal(C.comingUpText(1), "1 event");
+  assert.equal(C.comingUpText(0), "No upcoming events right now.");
+  assert.equal(C.EMPTY_EVENTS, "No upcoming events right now.");
+});
+
+test("calendar file: an all-day event starts on its date and ends the next day", () => {
+  const ics = C.buildIcs([ev(1, "Saturday, Mar 22, 2026", { title: "Hangar Talk, P-40; live", venue: "Planes of Fame", city: "Chino, CA", url: "https://example.org/e" })]);
+  const lines = ics.split("\r\n");
+  assert.equal(lines[0], "BEGIN:VCALENDAR");
+  assert.equal(lines[lines.length - 1], "END:VCALENDAR");
+  assert.ok(lines.includes("DTSTART;VALUE=DATE:20260322"));
+  assert.ok(lines.includes("DTEND;VALUE=DATE:20260323"));
+  assert.ok(lines.includes("SUMMARY:Hangar Talk\\, P-40\\; live"));
+  assert.ok(lines.includes("LOCATION:Planes of Fame\\, Chino\\, CA"));
+  assert.ok(lines.includes("URL:https://example.org/e"));
+  assert.ok(lines.includes("UID:velvetrunway-event-1@velvetrunway"));
+});
+
+test("calendar file: month and year ends roll over, and undated events are left out", () => {
+  const ics = C.buildIcs([ev(1, "Thursday, Dec 31, 2026"), ev(2, "Feb 28, 2027"), ev(3, "Feb 29, 2028"), ev(4, "to be announced")]);
+  assert.match(ics, /DTSTART;VALUE=DATE:20261231\r\nDTEND;VALUE=DATE:20270101/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270228\r\nDTEND;VALUE=DATE:20270301/);
+  assert.match(ics, /DTSTART;VALUE=DATE:20280229\r\nDTEND;VALUE=DATE:20280301/);
+  assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 3);
+  assert.equal((C.buildIcs([]).match(/BEGIN:VEVENT/g) || []).length, 0);
+  assert.equal((C.buildIcs(null).match(/BEGIN:VEVENT/g) || []).length, 0);
+});
+
+test("calendar file: an event with no id still gets a steady id of its own", () => {
+  const a = C.buildIcs([{ title: "One", date: "Jul 4, 2026" }, { title: "Two", date: "Jul 4, 2026" }]);
+  const uids = a.split("\r\n").filter((l) => l.startsWith("UID:"));
+  assert.equal(uids.length, 2);
+  assert.notEqual(uids[0], uids[1]);
+  const again = C.buildIcs([{ title: "One", date: "Jul 4, 2026" }, { title: "Two", date: "Jul 4, 2026" }]);
+  assert.deepEqual(again.split("\r\n").filter((l) => l.startsWith("UID:")), uids);
+});
+
+test("calendar file: backslashes and line breaks in text are escaped", () => {
+  const ics = C.buildIcs([ev(1, "Mar 22, 2026", { title: "Ramp \\ apron", description: "Line one\nLine two; bring chairs" })]);
+  const lines = ics.split("\r\n");
+  assert.ok(lines.includes("SUMMARY:Ramp \\\\ apron"));
+  assert.ok(lines.includes("DESCRIPTION:Line one\\nLine two\\; bring chairs"));
+});
+
+test("calendar file: every event carries a time stamp, taken from the time handed in", () => {
+  const stamp = Date.UTC(2026, 11, 7, 5, 30, 9);
+  const ics = C.buildIcs([ev(1, "Mar 22, 2026"), ev(2, "Mar 29, 2026")], stamp);
+  assert.equal((ics.match(/\r\nDTSTAMP:20261207T053009Z\r\n/g) || []).length, 2);
+  assert.match(C.buildIcs([ev(1, "Mar 22, 2026")]), /\r\nDTSTAMP:\d{8}T\d{6}Z\r\n/);
+});
