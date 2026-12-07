@@ -1,71 +1,41 @@
+"use strict";
+// Rewrites the gallery block in the committed index.html from the files in images/, for a local preview.
+// The published site does not use this: scripts/build-site.js builds its own copy of the page with sized photos.
+//   npm run update-gallery
+
 const fs = require("fs");
 const path = require("path");
+const G = require("./gallery-lib.js");
 
-const ROOT = path.join(__dirname, "..");
-const IMAGES_DIR = path.join(ROOT, "images");
-const INDEX_PATH = path.join(ROOT, "index.html");
-const START = "<!-- GALLERY:START -->";
-const END = "<!-- GALLERY:END -->";
-const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+function run(root) {
+  const imagesDir = path.join(root, "images");
+  const pagePath = path.join(root, "index.html");
+  if (!fs.existsSync(imagesDir)) throw new Error("Images folder not found.");
+  let names = {};
+  try {
+    const stations = require(path.join(root, "js", "core.js")).STATIONS || {};
+    Object.keys(stations).forEach((icao) => { names[icao] = stations[icao].name; });
+  } catch (e) { names = {}; }
 
-function titleCase(value) {
-  return value
-    .split(" ")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  const photos = fs.readdirSync(imagesDir).filter(G.isPhoto).map((file) => {
+    const parsed = G.parsePhotoName(file);
+    return { file: file, parsed: parsed, date: parsed.date };
+  });
+  const figures = G.sortPhotos(photos).map((photo) => {
+    const caption = G.photoCaption(photo.parsed, null, names);
+    return G.buildFigure({ src: "images/" + photo.file, title: caption.title, detail: caption.detail, alt: caption.alt });
+  });
+  fs.writeFileSync(pagePath, G.injectGallery(fs.readFileSync(pagePath, "utf8"), figures), "utf8");
+  return figures.length;
 }
 
-function captionFromFilename(filename) {
-  const name = filename.replace(/\.[^.]+$/, "");
-  return titleCase(name.replace(/[_-]+/g, " "));
-}
-
-function altFromCaption(caption) {
-  return `${caption}.`;
-}
-
-function buildFigure(filename) {
-  const caption = captionFromFilename(filename);
-  const alt = altFromCaption(caption);
-  return [
-    "        <figure class=\"gallery-tile\">",
-    `          <img src="images/${filename}" alt="${alt}" />`,
-    `          <figcaption>${caption}</figcaption>`,
-    "        </figure>"
-  ].join("\n");
-}
-
-function run() {
-  if (!fs.existsSync(IMAGES_DIR)) {
-    throw new Error("Images folder not found.");
+if (require.main === module) {
+  try {
+    console.log("Gallery block rewritten: " + run(path.join(__dirname, "..")) + " photos.");
+  } catch (e) {
+    console.error(e.message || e);
+    process.exit(1);
   }
-
-  const files = fs
-    .readdirSync(IMAGES_DIR)
-    .filter((file) => IMAGE_EXTS.has(path.extname(file).toLowerCase()))
-    .map((file) => {
-      const fullPath = path.join(IMAGES_DIR, file);
-      const stat = fs.statSync(fullPath);
-      return { file, mtime: stat.mtimeMs };
-    })
-    .sort((a, b) => b.mtime - a.mtime)
-    .map((entry) => entry.file);
-
-  const html = fs.readFileSync(INDEX_PATH, "utf-8");
-  const startIndex = html.indexOf(START);
-  const endIndex = html.indexOf(END);
-
-  if (startIndex === -1 || endIndex === -1 || endIndex <= startIndex) {
-    throw new Error("Gallery markers not found in index.html.");
-  }
-
-  const before = html.slice(0, startIndex + START.length);
-  const after = html.slice(endIndex);
-  const figures = files.map(buildFigure).join("\n");
-  const updated = `${before}\n${figures}\n        ${after}`;
-
-  fs.writeFileSync(INDEX_PATH, updated, "utf-8");
 }
 
-run();
+module.exports = { run };

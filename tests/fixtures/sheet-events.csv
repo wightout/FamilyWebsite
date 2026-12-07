@@ -1,0 +1,7 @@
+Timestamp,Title,Date,Time,Venue,City,Description,Link,Tags,Email Address,Approved
+12/1/2026 9:00:00,Sample Pancake Fly-In,"Saturday, Jan 16, 2027",8:00 AM,Sample Field,"La Verne, CA","Pancakes, coffee and a ramp full of taildraggers.",https://example.org/fly-in,"Fly-in, Family",someone@example.org,TRUE
+12/2/2026 9:00:00,Sample Museum Night,2027-02-05,6:00 PM,Sample Air Museum,"Chino, CA","She said ""bring a jacket"" and meant it.
+Doors at six.",http://example.org/not-secure,Museum,other@example.org,TRUE
+12/3/2026 9:00:00,,2027-03-01,,,,,,,,TRUE
+12/4/2026 9:00:00,Sample Date To Be Announced,sometime in spring,,Sample Field,,"=HYPERLINK(""https://example.org"")",,,,TRUE
+

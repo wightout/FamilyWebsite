@@ -13,7 +13,8 @@
 
   <!-- Favicon -->
   <link rel="icon" href="images/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="images/favicon.svg" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
 
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
@@ -212,6 +213,7 @@
         <div class="card-grid" id="pastEventsGrid"></div>
       </details>
       <p class="fineprint" id="eventsFineprint">Events near Pomona, CA (91767). Sourced from local airports and museums.</p>
+      <p class="fineprint" id="eventsSource" hidden></p>
     </section>
 
     <section id="logbook" class="section split">
@@ -223,9 +225,14 @@
         <div class="logbook" id="logbookList">
           <p class="logbook-empty">Loading flight entries…</p>
         </div>
+        <p class="fineprint" id="logbookSource" hidden></p>
       </div>
       <div class="logbook-panel">
         <p class="panel-title">Add A Flight Memory</p>
+        <div class="logbook-form-link" id="logbookFormLink" hidden>
+          <a class="primary-cta" id="logbookFormAnchor" target="_blank" rel="noopener noreferrer">Add a flight in the Google Form (opens in a new tab)</a>
+          <p class="fineprint form-note">It shows up here once it is approved.</p>
+        </div>
         <div class="logbook-save-msg" id="logbookSaveMsg" aria-live="polite"></div>
         <form id="logbookForm">
           <label>
@@ -268,20 +275,20 @@
           <figcaption>Warbird Field Selfie</figcaption>
         </figure>
         <figure class="gallery-tile">
-          <img src="images/runway-plane-portrait.jpg" alt="Runway Plane Portrait." />
-          <figcaption>Runway Plane Portrait</figcaption>
-        </figure>
-        <figure class="gallery-tile">
           <img src="images/museum-jet-moment.jpg" alt="Museum Jet Moment." />
           <figcaption>Museum Jet Moment</figcaption>
         </figure>
         <figure class="gallery-tile">
-          <img src="images/family-plane-portrait.jpg" alt="Family Plane Portrait." />
-          <figcaption>Family Plane Portrait</figcaption>
+          <img src="images/runway-plane-portrait.jpg" alt="Runway Plane Portrait." />
+          <figcaption>Runway Plane Portrait</figcaption>
         </figure>
         <figure class="gallery-tile">
           <img src="images/helicopter-family-visit.jpg" alt="Helicopter Family Visit." />
           <figcaption>Helicopter Family Visit</figcaption>
+        </figure>
+        <figure class="gallery-tile">
+          <img src="images/family-plane-portrait.jpg" alt="Family Plane Portrait." />
+          <figcaption>Family Plane Portrait</figcaption>
         </figure>
         <figure class="gallery-tile">
           <img src="images/cockpit-kid-adventure.jpg" alt="Cockpit Kid Adventure." />
@@ -309,7 +316,7 @@
     <div>
       <p class="footer-title">Velvet Runway</p>
       <p class="footer-sub">A family website inspired by the jet age.</p>
-      <p class="footer-sub">Weather reports come from NOAA and the National Weather Service, by way of the Iowa Environmental Mesonet at Iowa State University and api.weather.gov.</p>
+      <p class="footer-sub">Weather reports come from NOAA and the National Weather Service, by way of the Iowa Environmental Mesonet at Iowa State University and api.weather.gov.<span id="footerSheetNote" hidden> Events and logbook entries come from a family Google Sheet.</span></p>
     </div>
     <div class="footer-actions">
       <button class="ghost-cta" id="btnPrintLogbook">Print the Logbook</button>
@@ -931,6 +938,50 @@
       return div;
     }
 
+    /* ---------- the family sheet ---------- */
+    // Leave these empty and the page reads the saved files in data/. To switch a list over, paste the
+    // address Google gives under File, Share, Publish to web (one tab, as .csv). Never the sheet's own
+    // edit address. The form address is the one that ends in /viewform. See README.
+    const SHEET = { events: "", logbook: "", form: "" };
+    const sheetReady = !!Core && ["sheetAddress", "formAddress", "eventsFromSheet", "logbookFromSheet"].every(function(name) {
+      return typeof Core[name] === "function";
+    });
+    const SHEET_TIMEOUT = 8000;
+
+    function sheetFor(kind) { return sheetReady ? Core.sheetAddress(SHEET[kind]) : null; }
+
+    // The sheet's text, or null on any failure. Sent with no cookies and no referrer.
+    async function fetchSheetText(address) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(function() { ctrl.abort(); }, SHEET_TIMEOUT);
+      try {
+        const r = await fetch(address, { signal: ctrl.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
+        return r.ok ? await r.text() : null;
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // One plain line under a list saying where it came from. Nothing is shown until a sheet is set.
+    function showSource(id, source) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const text = source === "sheet" ? "From the family sheet."
+        : source === "fallback" ? "The family sheet could not be read. Showing the saved list."
+        : source === "failed" ? "The family sheet and the saved list could not be read."
+        : "";
+      el.textContent = text;
+      el.hidden = !text;
+    }
+
+    function noteSheetInFooter() {
+      const note = document.getElementById("footerSheetNote");
+      if (note && (sheetFor("events") || sheetFor("logbook"))) note.hidden = false;
+    }
+    noteSheetInFooter();
+
     async function loadEvents() {
       const eventsGrid = document.getElementById("eventsGrid");
       const heroList = document.getElementById("heroEventsList");
@@ -941,7 +992,15 @@
       const comingEl = document.getElementById("heroComingUp");
 
       let loaded = null;
-      if (eventsReady) {
+      let source = "";
+      const sheet = eventsReady ? sheetFor("events") : null;
+      if (sheet) {
+        const text = await fetchSheetText(sheet);
+        const got = text === null ? { ok: false } : Core.eventsFromSheet(text);
+        if (got.ok) { loaded = got.events; source = "sheet"; }
+        else source = "fallback";
+      }
+      if (!loaded && eventsReady) {
         try {
           const r = await fetch("data/events.json", { cache: "no-store" });
           if (!r.ok) throw new Error("Events data missing");
@@ -951,6 +1010,7 @@
           loaded = null;
         }
       }
+      showSource("eventsSource", loaded ? source : "");
       if (!loaded) {
         if (eventsGrid) {
           emptyOut(eventsGrid);
@@ -1166,14 +1226,29 @@
     }
 
     async function loadLogbook() {
-      let seedEntries = [];
-      try {
-        const r = await fetch("data/logbook.json", { cache: "no-store" });
-        if (r.ok) {
-          const data = await r.json();
-          seedEntries = Array.isArray(data.entries) ? data.entries : [];
-        }
-      } catch { /* fetch failed, use empty */ }
+      let seedEntries = null;
+      let source = "";
+      const sheet = sheetFor("logbook");
+      if (sheet) {
+        const text = await fetchSheetText(sheet);
+        const got = text === null ? { ok: false } : Core.logbookFromSheet(text);
+        if (got.ok) { seedEntries = got.entries; source = "sheet"; }
+        else source = "fallback";
+      }
+      if (!seedEntries) {
+        seedEntries = [];
+        let fileRead = false;
+        try {
+          const r = await fetch("data/logbook.json", { cache: "no-store" });
+          if (r.ok) {
+            const data = await r.json();
+            seedEntries = Array.isArray(data.entries) ? data.entries : [];
+            fileRead = true;
+          }
+        } catch { /* fetch failed, use empty */ }
+        if (source === "fallback" && !fileRead) source = "failed";
+      }
+      showSource("logbookSource", source);
 
       const localEntries = getLocalEntries();
 
@@ -1242,6 +1317,19 @@
         await loadLogbook();
       });
     }
+
+    // With a form address set, adding a flight happens in the Google Form and the on-device form steps aside.
+    function useFamilyForm() {
+      const address = sheetReady ? Core.formAddress(SHEET.form) : null;
+      const block = document.getElementById("logbookFormLink");
+      const anchor = document.getElementById("logbookFormAnchor");
+      const form = document.getElementById("logbookForm");
+      if (!address || !block || !anchor || !form) return;
+      anchor.href = address;
+      block.hidden = false;
+      form.hidden = true;
+    }
+    useFamilyForm();
 
     loadLogbook();
 
@@ -1331,7 +1419,8 @@
         const tileImg = tile.querySelector("img");
         const tileCaption = tile.querySelector("figcaption");
         if (imgEl) {
-          imgEl.src = tileImg ? tileImg.src : "";
+          // The published page points each tile at a small copy and names the large one in data-full.
+          imgEl.src = tileImg ? (tileImg.dataset.full || tileImg.src) : "";
           imgEl.alt = tileImg ? (tileImg.alt || "") : "";
         }
         if (captionEl) captionEl.textContent = tileCaption ? tileCaption.textContent : "";

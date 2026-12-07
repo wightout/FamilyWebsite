@@ -663,6 +663,22 @@ main{
   color:var(--ink);
 }
 
+/* The line under the logbook saying where the list came from. */
+.logbook + .fineprint{margin-top:0.9rem}
+
+/* Shown in place of the on-device form once a family Google Form is set. */
+.logbook-form-link{
+  display:grid;
+  gap:0.8rem;
+  justify-items:start;
+}
+.logbook-form-link a{
+  display:inline-block;
+  text-decoration:none;
+}
+.logbook-form-link[hidden],
+form[hidden]{display:none}
+
 .logbook-panel{
   background:var(--paper);
   padding:2rem;
@@ -727,6 +743,14 @@ input,textarea{
   color:var(--ink);
   background:linear-gradient(180deg,rgba(255,247,235,0) 0%,rgba(255,247,235,0.9) 70%,rgba(255,247,235,0.95) 100%);
   width:100%;
+}
+
+/* Date and field under a photo's title. */
+.photo-detail{
+  display:block;
+  font-weight:400;
+  font-size:0.85em;
+  color:var(--ink-soft);
 }
 
 .airports .table-card{
