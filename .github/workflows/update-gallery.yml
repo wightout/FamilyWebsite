@@ -2,6 +2,7 @@ name: Update Gallery Order
 
 on:
   push:
+    branches: [main]
     paths:
       - "images/**"
   workflow_dispatch:
