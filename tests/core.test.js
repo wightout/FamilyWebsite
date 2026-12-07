@@ -825,7 +825,7 @@ test("calendar file: an all-day event starts on its date and ends the next day",
   assert.equal(lines[lines.length - 1], "END:VCALENDAR");
   assert.ok(lines.includes("DTSTART;VALUE=DATE:20260322"));
   assert.ok(lines.includes("DTEND;VALUE=DATE:20260323"));
-  assert.ok(lines.includes("SUMMARY:Hangar Talk\\, P-40\; live"));
+  assert.ok(lines.includes("SUMMARY:Hangar Talk\\, P-40\\; live"));
   assert.ok(lines.includes("LOCATION:Planes of Fame\\, Chino\\, CA"));
   assert.ok(lines.includes("URL:https://example.org/e"));
   assert.ok(lines.includes("UID:velvetrunway-event-1@velvetrunway"));
@@ -846,5 +846,20 @@ test("calendar file: an event with no id still gets a steady id of its own", () 
   const uids = a.split("\r\n").filter((l) => l.startsWith("UID:"));
   assert.equal(uids.length, 2);
   assert.notEqual(uids[0], uids[1]);
-  assert.equal(a, C.buildIcs([{ title: "One", date: "Jul 4, 2026" }, { title: "Two", date: "Jul 4, 2026" }]));
+  const again = C.buildIcs([{ title: "One", date: "Jul 4, 2026" }, { title: "Two", date: "Jul 4, 2026" }]);
+  assert.deepEqual(again.split("\r\n").filter((l) => l.startsWith("UID:")), uids);
+});
+
+test("calendar file: backslashes and line breaks in text are escaped", () => {
+  const ics = C.buildIcs([ev(1, "Mar 22, 2026", { title: "Ramp \\ apron", description: "Line one\nLine two; bring chairs" })]);
+  const lines = ics.split("\r\n");
+  assert.ok(lines.includes("SUMMARY:Ramp \\\\ apron"));
+  assert.ok(lines.includes("DESCRIPTION:Line one\\nLine two\\; bring chairs"));
+});
+
+test("calendar file: every event carries a time stamp, taken from the time handed in", () => {
+  const stamp = Date.UTC(2026, 11, 7, 5, 30, 9);
+  const ics = C.buildIcs([ev(1, "Mar 22, 2026"), ev(2, "Mar 29, 2026")], stamp);
+  assert.equal((ics.match(/\r\nDTSTAMP:20261207T053009Z\r\n/g) || []).length, 2);
+  assert.match(C.buildIcs([ev(1, "Mar 22, 2026")]), /\r\nDTSTAMP:\d{8}T\d{6}Z\r\n/);
 });

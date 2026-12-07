@@ -592,11 +592,19 @@
     return d.month < 12 ? { year: d.year, month: d.month + 1, day: 1 } : { year: d.year + 1, month: 1, day: 1 };
   }
   function icsText(value) {
-    return String(value || "").replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\;").replace(/\r?\n/g, "\\n");
+    return String(value || "").replace(/\\/g, "\\\\").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\r?\n/g, "\\n");
+  }
+
+  function icsStamp(ms) {
+    var d = new Date(ms);
+    return d.getUTCFullYear() + pad2(d.getUTCMonth() + 1) + pad2(d.getUTCDate()) + "T" +
+      pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + pad2(d.getUTCSeconds()) + "Z";
   }
 
   // A calendar file (.ics) of all-day events. Events with no readable date are left out.
-  function buildIcs(events) {
+  // nowMs is the time stamped on each event; it defaults to the clock.
+  function buildIcs(events, nowMs) {
+    var stamp = icsStamp(isNum(nowMs) ? nowMs : Date.now());
     var lines = [
       "BEGIN:VCALENDAR",
       "VERSION:2.0",
@@ -613,6 +621,7 @@
       var where = [event.venue, event.city].filter(Boolean).join(", ");
       lines.push("BEGIN:VEVENT");
       lines.push("UID:velvetrunway-event-" + id + "@velvetrunway");
+      lines.push("DTSTAMP:" + stamp);
       lines.push("DTSTART;VALUE=DATE:" + icsDay(d));
       lines.push("DTEND;VALUE=DATE:" + icsDay(dayAfter(d)));
       lines.push("SUMMARY:" + icsText(event.title));
