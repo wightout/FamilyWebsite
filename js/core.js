@@ -830,8 +830,15 @@
     if (!text || text.length > LINK_MAX || !/^https:\/\//i.test(text)) return null;
     var url;
     try { url = new URL(text); } catch (e) { return null; }
-    if (url.protocol !== "https:" || url.username || url.password || url.hostname.indexOf(".") === -1) return null;
+    if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+    if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]*$/i.test(url.hostname)) return null; // a named site, not a bare number address
     return url.href;
+  }
+
+  // A position from a hand-edited file: a number, or a plain number typed in quotes. Anything else is no position.
+  function plainNumber(value) {
+    if (isNum(value)) return value;
+    return typeof value === "string" && /^\s*-?\d+(\.\d+)?\s*$/.test(value) ? Number(value) : NaN;
   }
 
   // Plain text for the page: strings only, spaces tidied, cut at a sensible length.
@@ -875,7 +882,7 @@
         };
       }).filter(Boolean);
       if (!places.length) return;
-      var leg = hasHome ? distanceBearing(home.lat, home.lon, entry.lat, entry.lon) : null;
+      var leg = hasHome ? distanceBearing(home.lat, home.lon, plainNumber(entry.lat), plainNumber(entry.lon)) : null;
       cards.push({
         code: typeof entry.code === "string" && /^[A-Z0-9]{3,4}$/.test(entry.code) ? entry.code : "",
         name: name,

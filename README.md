@@ -46,7 +46,7 @@ Airports with somewhere to eat live in `data/lunch-runs.json`. While that list i
 }
 ```
 
-The page works out the distance and direction from Brackett from `lat` and `lon` (use the FAA airport record) and lists the nearest field first. Leave them out and the card still shows, without a distance. Links must start with `https://` or they are dropped. An airport with no name, or with no named place to eat, is left out.
+The page works out the distance and direction from Brackett from `lat` and `lon` (use the FAA airport record) and lists the nearest field first. Leave them out, or type something that is not a plain number, and the card still shows, without a distance. Links must start with `https://` or they are dropped. An airport with no name, or with no named place to eat, is left out.
 
 ## Running it on your computer
 

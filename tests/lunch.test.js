@@ -76,7 +76,8 @@ test("links: only a plain https address gets through", () => {
   assert.equal(C.httpsLink("https://example.org/cafe"), "https://example.org/cafe");
   assert.equal(C.httpsLink("  https://example.org/a?b=1  "), "https://example.org/a?b=1");
   for (const bad of ["http://example.org", "javascript:alert(1)", "data:text/html,hi", "//example.org", "example.org",
-    "https://user:pass@example.org", "https://localhost/x", "", null, undefined, 42, {}, "https://" + "a".repeat(400) + ".org"]) {
+    "https://user:pass@example.org", "https://localhost/x", "", null, undefined, 42, {}, "https://" + "a".repeat(400) + ".org",
+    "https://1.2.3.4/menu", "https://127.1", "https://[::1]/", "https://localhost.", "https://.com", "https://example.org:8443/x"]) {
     assert.equal(C.httpsLink(bad), null, String(bad));
   }
 });
@@ -138,14 +139,14 @@ test("lunch runs: a restaurant link that is just the airport's page is shown onc
 
 test("lunch runs: over-long text is cut, and odd types never reach the page", () => {
   const cards = C.lunchRuns([{
-    code: "<b>", name: "N".repeat(300), city: 7, lat: "34", lon: -117,
+    code: "<b>", name: "N".repeat(300), city: 7, lat: "34", lon: " -115.5 ",
     restaurants: [{ name: "R".repeat(300), description: "D".repeat(900) }, { name: { toString: () => "x" } }, "just a string", null]
   }], HOME);
   assert.equal(cards.length, 1);
   assert.ok(cards[0].name.length <= 80);
   assert.equal(cards[0].code, "");
   assert.equal(cards[0].city, "");
-  assert.equal(cards[0].where, null, "a position given as text is not trusted");
+  assert.equal(cards[0].where, "114 nautical miles east of Brackett", "numbers typed in quotes still count");
   assert.equal(cards[0].restaurants.length, 1);
   assert.ok(cards[0].restaurants[0].name.length <= 80);
   assert.ok(cards[0].restaurants[0].note.length <= 200);
@@ -162,4 +163,18 @@ test("lunch runs: with no home position the cards still show, without distances"
   const cards = C.lunchRuns(SAMPLE, null);
   assert.equal(cards.length, 4);
   assert.ok(cards.every((c) => c.where === null));
+});
+
+test("lunch runs: a position that is not a plain number gives no distance, not a wrong one", () => {
+  for (const bad of ["34N", "", "abc", "1e2", null, true, [34], "34,1"]) {
+    const cards = C.lunchRuns([{ name: "Odd Field", lat: bad, lon: -117, restaurants: [{ name: "Cafe" }] }], HOME);
+    assert.equal(cards[0].where, null, JSON.stringify(bad));
+  }
+});
+
+test("lunch runs: restaurants that are not a list mean no card, and the saved list is left as it was", () => {
+  assert.deepEqual(C.lunchRuns([{ name: "Field", restaurants: "Cafe" }, { name: "Field", restaurants: { name: "Cafe" } }, 7, null, [1]], HOME), []);
+  const before = JSON.stringify(SAMPLE);
+  C.lunchRuns(SAMPLE, HOME);
+  assert.equal(JSON.stringify(SAMPLE), before);
 });
