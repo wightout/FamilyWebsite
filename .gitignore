@@ -30,3 +30,7 @@ yarn-error.log*
 # Build output (if ever added)
 dist/
 build/
+
+# Local tool settings and notes (this repo is public and the whole folder is published)
+.claude/
+MOVED-NOTE*.md

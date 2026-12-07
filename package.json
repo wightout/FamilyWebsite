@@ -1,7 +1,7 @@
 {
   "name": "velvet-runway-family-website",
   "version": "1.0.0",
-  "description": "Aviation-themed family website with live weather data, photo gallery, flight logbook, and events — deployed on GitHub Pages.",
+  "description": "Aviation-themed family website with live weather, photo gallery, flight logbook and events. Published with GitHub Pages.",
   "private": true,
   "scripts": {
     "test": "node --test",
