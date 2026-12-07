@@ -27,9 +27,10 @@ yarn-error.log*
 .env.local
 .env.*.local
 
-# Build output (if ever added)
+# Build output
 dist/
 build/
+_site/
 
 # Local tool settings and notes (this repo is public and the whole folder is published)
 .claude/

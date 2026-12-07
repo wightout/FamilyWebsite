@@ -46,16 +46,36 @@ npm test
 
 Needs Node 18 or newer. Nothing to install.
 
+## Photos
+
+Put a photo in `images/` and push it to `main`. It shows up in the gallery by itself, a few minutes later.
+
+- JPEG, PNG and WebP work. An iPhone HEIC photo does not: export it as JPEG first. A photo the site cannot use is left out and named in the run summary on GitHub. Everything else still publishes.
+- Name the file to set its caption. `2026-03-14_KPOC_warbird-selfie.jpg` reads "Warbird Selfie" with "Mar 14, 2026 • Brackett Field" under it. The date and the field are optional: `warbird-selfie.jpg` works too.
+- A name straight off the camera, such as `IMG_4821.jpg`, is captioned with the date the photo was taken.
+- Newest photo first. Photos with no date go last, by name.
+- The site never serves the file you pushed. It serves two smaller copies, turned upright, with everything the camera wrote into the file removed (location, date, phone model). The colour profile stays.
+- The file you pushed is still in this public repo as it was. Strip location from a photo before you push it if that matters.
+
 ## Publishing
 
-Every push to `main` publishes the whole folder to GitHub Pages (`.github/workflows/static.yml`). Anything committed here is public.
+Every push to `main` builds a `_site` folder and publishes that to GitHub Pages (`.github/workflows/static.yml`). The folder holds the page, the stylesheet, `js/`, `data/`, `icons/` and the sized photos. Nothing else in the repo is served, but the repo itself is public, so anything committed here can be read on GitHub.
+
+To build it on your computer (needs ImageMagick):
+
+```bash
+npm run build
+npm run check
+```
+
+`npm run check` fails if any picture in `_site` still carries camera data, or if an original photo was copied through. The same check runs before every publish, and on every pull request without publishing.
 
 ## Automation
 
 | Workflow | Runs | What it does |
 |---|---|---|
-| `static.yml` | On every push to `main` | Publishes the site |
-| `update-gallery.yml` | When a file under `images/` changes | Sorts the gallery tiles by newest photo |
+| `static.yml` | On every push to `main` | Runs the tests, builds `_site`, checks it, publishes it |
+| `static.yml` | On every pull request | Runs the tests, builds `_site` and checks it. Publishes nothing |
 
 ## License
 

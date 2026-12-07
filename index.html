@@ -13,7 +13,8 @@
 
   <!-- Favicon -->
   <link rel="icon" href="images/favicon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="images/favicon.svg" />
+  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
 
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
@@ -1251,7 +1252,8 @@
         const tileImg = tile.querySelector("img");
         const tileCaption = tile.querySelector("figcaption");
         if (imgEl) {
-          imgEl.src = tileImg ? tileImg.src : "";
+          // The published page points each tile at a small copy and names the large one in data-full.
+          imgEl.src = tileImg ? (tileImg.dataset.full || tileImg.src) : "";
           imgEl.alt = tileImg ? (tileImg.alt || "") : "";
         }
         if (captionEl) captionEl.textContent = tileCaption ? tileCaption.textContent : "";

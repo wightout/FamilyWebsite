@@ -5,6 +5,8 @@
   "private": true,
   "scripts": {
     "test": "node --test",
+    "build": "node scripts/build-site.js",
+    "check": "node scripts/build-site.js --check",
     "update-gallery": "node scripts/update-gallery.js"
   },
   "engines": {

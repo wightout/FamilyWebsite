@@ -729,6 +729,14 @@ input,textarea{
   width:100%;
 }
 
+/* Date and field under a photo's title. */
+.photo-detail{
+  display:block;
+  font-weight:400;
+  font-size:0.85em;
+  color:var(--ink-soft);
+}
+
 .airports .table-card{
   background:var(--paper);
   border-radius:24px;
