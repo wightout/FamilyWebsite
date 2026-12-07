@@ -187,3 +187,24 @@ test("sun times ahead: every time shown is still to come, or belongs to the day 
 test("sun times ahead: empty where the sun does not rise or set", () => {
   assert.equal(C.sunTimesAhead(80, 0, utc("2026-06-21T12:00:00Z")).sunriseMs, null);
 });
+
+/* ---------- added after review ---------- */
+
+test("sun times: east of Greenwich the day is still the field's own", () => {
+  // Tokyo at noon local on the June solstice: sunrise about 4:26 and sunset about 7:00 in the evening, local.
+  const t = C.sunTimes(35.68, 139.69, utc("2026-06-21T03:00:00Z"));
+  assert.ok(t.sunriseMs > utc("2026-06-20T19:22:00Z") && t.sunriseMs < utc("2026-06-20T19:30:00Z"), new Date(t.sunriseMs).toISOString());
+  assert.ok(t.sunsetMs > utc("2026-06-21T09:56:00Z") && t.sunsetMs < utc("2026-06-21T10:04:00Z"), new Date(t.sunsetMs).toISOString());
+});
+
+test("daylight: where the sun sets but it never gets dark, sunset leads straight to the next sunrise", () => {
+  const noon = utc("2026-05-20T12:00:00Z");
+  const t = C.sunTimes(64, 0, noon);
+  assert.equal(typeof t.sunsetMs, "number");
+  assert.equal(t.duskMs, null);
+  const after = t.sunsetMs + 5 * MIN;
+  const d = C.daylight(64, 0, after);
+  assert.equal(d.phase, "night");
+  assert.ok(d.untilMs > after && d.untilMs - after < 8 * HOUR);
+  assert.equal(C.sunTimesAhead(64, 0, after).sunriseMs, d.untilMs);
+});

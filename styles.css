@@ -916,6 +916,12 @@ tbody tr:nth-child(even){
   font-weight:600;
 }
 
+/* Wind from an old report is still shown, but it does not stand out like a current one. */
+.glance-tile[data-state="old"] .glance-wind{
+  color:var(--ink-soft);
+  font-weight:400;
+}
+
 /* Runway wind and density altitude, in plain lines under the decoded report. */
 .wx-runway{
   margin-top:-1rem;

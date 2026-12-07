@@ -380,7 +380,10 @@
     }
 
     function setAttr(el, name, value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }
-    function putPart(el, text) { put(el, text || ""); el.hidden = !text; }
+    function putPart(el, text) {
+      put(el, text || "");
+      if (el.hidden !== !text) el.hidden = !text;
+    }
     function para(className, text) {
       const p = document.createElement("p");
       p.className = className;
@@ -657,7 +660,7 @@
       Core.glanceTiles({ iem: wx.iem, nws: wx.nws, now: Date.now(), pending: pending }).forEach(function(tile) {
         const button = glanceButtons[tile.icao];
         const part = button.children;
-        button.dataset.state = tile.state;
+        setAttr(button, "data-state", tile.state);
         setAttr(button, "aria-pressed", String(select.value === tile.icao));
         setAttr(button, "aria-label", tile.label);
         putPart(part[0], tile.short);

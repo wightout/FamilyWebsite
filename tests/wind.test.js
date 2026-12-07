@@ -194,3 +194,23 @@ test("runway notes: density altitude only, when the report has no wind group", (
   assert.equal(n.density, "Density altitude about 3,400 ft");
   assert.equal(n.basis, "Worked out from the 0153Z report.");
 });
+
+/* ---------- added after review ---------- */
+
+test("wind components: the figures match the better of the two ends, worked the long way", () => {
+  for (let dir = 10; dir <= 360; dir += 10) {
+    for (const rwy of [69, 93, 103, 179]) {
+      const w = C.windComponents(dir, 15, rwy);
+      const headOn = (heading) => 15 * Math.cos((dir - heading) * Math.PI / 180);
+      const best = Math.max(headOn(rwy), headOn(rwy + 180));
+      assert.equal(w.headKt, Math.round(best), dir + " on " + rwy);
+      assert.equal(w.endIndex, headOn(rwy) >= headOn(rwy + 180) - 1e-9 ? 0 : 1, dir + " on " + rwy);
+      assert.ok(Math.abs(Math.hypot(w.headKt, w.crossKt) - 15) <= 1, dir + " on " + rwy);
+    }
+  }
+});
+
+test("runway lines: when only the gust has a crosswind, the line says so without a zero", () => {
+  const lines = C.runwayWindLines({ windDirDeg: 270, windKt: 10, gustKt: 25 }, [{ ends: ["27", "9"], trueDeg: 268 }]);
+  assert.deepEqual(lines, ["Runway 27: headwind 10 kt (gusting 25), crosswind gusting 1 kt from the right"]);
+});

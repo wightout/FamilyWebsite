@@ -741,6 +741,8 @@
         ": headwind " + steady.headKt + " kt" + (peak ? " (gusting " + peak.headKt + ")" : "");
       var side = steady.side || (peak && peak.side);
       if (!side) return text + ", no crosswind";
+      // A steady wind down the runway with a gust that is not: say the gust figure alone, without a zero.
+      if (!steady.crossKt) return text + ", crosswind gusting " + peak.crossKt + " kt from the " + side;
       return text + ", crosswind " + steady.crossKt + " kt" + (peak ? " (gusting " + peak.crossKt + ")" : "") +
         " from the " + side;
     });
