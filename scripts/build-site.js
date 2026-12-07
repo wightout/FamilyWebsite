@@ -33,10 +33,15 @@ function run(bin, args) {
   return execFileSync(bin, args, { stdio: ["ignore", "pipe", "pipe"] }).toString();
 }
 
+// How ImageMagick is told to open a photo: with the one decoder that matches the file's ending, first frame only.
+function sourceArg(file) {
+  return G.coderFor(file) + ":" + file + "[0]";
+}
+
 // The date the camera stamped on the photo, read before the copy is stripped. Used for the caption and the order.
 function readCameraDate(bin, file) {
   try {
-    const out = run(bin, [file + "[0]", "-format", "%[EXIF:DateTimeOriginal]\n%[EXIF:DateTime]\n", "info:"]);
+    const out = run(bin, [sourceArg(file), "-format", "%[EXIF:DateTimeOriginal]\n%[EXIF:DateTime]\n", "info:"]);
     for (const line of out.split("\n")) {
       const date = G.parseCameraDate(line);
       if (date) return date;
@@ -47,7 +52,7 @@ function readCameraDate(bin, file) {
 
 function writeSized(bin, source, target, size) {
   run(bin, [
-    source + "[0]",
+    sourceArg(source),
     "-auto-orient",                         // turn it upright while the camera's note on which way is up is still there
     "-resize", size + "x" + size + ">",     // shrink only, never enlarge
     "-background", "white", "-alpha", "remove", "-alpha", "off",
@@ -112,14 +117,15 @@ function build(options) {
     : [];
   const skipped = [];
   const photos = [];
+  let pictures = 0; // files meant to be pictures, usable or not
   for (const name of names) {
-    const reason = G.unsupportedReason(name);
-    if (reason) { skipped.push({ file: name, reason: reason }); continue; }
-    if (G.isSizedCopy(name)) continue;
-    if (!G.isPhoto(name)) {
-      fs.copyFileSync(path.join(imagesDir, name), path.join(out, "images", name)); // the favicon and the like
+    if (G.passesThrough(name)) {
+      fs.copyFileSync(path.join(imagesDir, name), path.join(out, "images", name)); // the favicon
       continue;
     }
+    if (G.looksLikePicture(name)) pictures += 1;
+    const reason = G.unsupportedReason(name);
+    if (reason) { skipped.push({ file: name, reason: reason }); continue; } // never copied as it is
     const parsed = G.parsePhotoName(name);
     const cameraDate = readCameraDate(tool.bin, path.join(imagesDir, name));
     photos.push({ file: name, parsed: parsed, cameraDate: cameraDate, date: parsed.date || cameraDate });
@@ -150,13 +156,16 @@ function build(options) {
       published.push(photo.file);
     } catch (e) {
       made.forEach((file) => fs.rmSync(file, { force: true })); // never leave half a photo behind
-      const text = String((e.stderr && e.stderr.toString()) || e.message || e).trim().split("\n")[0];
+      const text = String((e.stderr && e.stderr.toString()) || e.message || e).trim().split("\n")[0]
+        .split(root + path.sep).join(""); // name the file, not the folder the build ran in
       skipped.push({ file: photo.file, reason: "could not be converted: " + text.slice(0, 160) });
     }
   });
 
-  if (photos.length && !published.length) {
-    throw new Error("None of the " + photos.length + " photos could be converted. Nothing was built. First problem: " + skipped[skipped.length - 1].reason);
+  // An empty images folder is a fair choice. Pictures in it and none publishable is a fault: stop.
+  if (pictures && !published.length) {
+    const first = skipped.find((item) => G.looksLikePicture(item.file));
+    throw new Error("None of the " + pictures + " photos could be published. Nothing was built. First problem: " + first.file + ": " + first.reason);
   }
 
   const pagePath = path.join(out, "index.html");
@@ -182,12 +191,20 @@ function check(options) {
   const out = options.out;
   const problems = [];
   if (!fs.existsSync(path.join(out, "index.html"))) return ["_site has no index.html. Run the build first."];
-  const pictures = /\.(jpe?g|png|webp)$/i;
+  // Every file is judged by what is in it, not by its name or where it sits.
+  const named = /\.(jpe?g|jfif|jpe|png|webp)$/i;
+  const readable = ["jpeg", "png", "webp"];
   for (const file of walk(out, [])) {
     const rel = path.relative(out, file).split(path.sep).join("/");
-    if (!pictures.test(rel)) continue;
+    const bytes = fs.readFileSync(file);
+    const kind = G.pictureKind(bytes);
+    if (!kind && !named.test(rel)) continue;
+    if (kind && readable.indexOf(kind) === -1) {
+      problems.push(rel + ": is a picture or video of a kind that cannot be checked for camera data");
+      continue;
+    }
     if (rel.startsWith("images/") && !G.isSizedCopy(rel)) problems.push(rel + ": an original photo was copied through untouched");
-    const found = G.cameraData(fs.readFileSync(file));
+    const found = G.cameraData(bytes);
     if (found.length) problems.push(rel + ": carries " + found.join(", "));
   }
   // Every picture the gallery points at must be there.

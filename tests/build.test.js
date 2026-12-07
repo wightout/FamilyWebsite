@@ -164,3 +164,96 @@ test("check: catches an original that slipped through, camera data, and a missin
   assert.deepEqual(B.check({ out: path.join(root, "nowhere") }), ["_site has no index.html. Run the build first."]);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("build: a photo with an unusual ending is converted or left out, never copied as it is", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  const images = path.join(root, "images");
+  dirtyJpeg(images, "from-phone.jfif");
+  fs.copyFileSync(path.join(images, "from-phone.jfif"), path.join(images, "old-scan.pjpeg"));
+  fs.copyFileSync(path.join(images, "from-phone.jfif"), path.join(images, "noending"));
+  fs.writeFileSync(path.join(images, "notes.txt"), "just a note");
+  const result = B.build({ root, out });
+  assert.deepEqual(result.published, ["from-phone.jfif"]);
+  assert.deepEqual(result.skipped.map((s) => s.file).sort(), ["noending", "notes.txt", "old-scan.pjpeg"]);
+  assert.deepEqual(fs.readdirSync(path.join(out, "images")).sort(), ["favicon.svg", "from-phone-1600.jpg", "from-phone-600.jpg"]);
+  assert.deepEqual(B.check({ out }), []);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("build: a file that is not what its name says is left out, not drawn", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  dirtyJpeg(path.join(root, "images"), "good-one.jpg");
+  fs.writeFileSync(path.join(root, "images", "sneaky.jpg"), "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10'/></svg>");
+  const result = B.build({ root, out });
+  assert.deepEqual(result.published, ["good-one.jpg"]);
+  assert.deepEqual(result.skipped.map((s) => s.file), ["sneaky.jpg"]);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("build: a photo that fails names the file, not where the build was running", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  dirtyJpeg(path.join(root, "images"), "good-one.jpg");
+  fs.writeFileSync(path.join(root, "images", "broken.jpg"), "this is not a picture");
+  const result = B.build({ root, out });
+  assert.ok(!result.skipped[0].reason.includes(root), result.skipped[0].reason);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("build: pictures that cannot be used and no good photo means stop, not an empty gallery", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  fs.writeFileSync(path.join(root, "images", "IMG_0001.HEIC"), "phone format");
+  assert.throws(() => B.build({ root, out }), /None of the 1 photos/);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("build: photos whose names would collide each get their own copies", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  const images = path.join(root, "images");
+  dirtyJpeg(images, "a.jpg");
+  dirtyJpeg(images, "a-2.jpg");
+  execFileSync(tool.bin, ["-size", "40x30", "xc:green", "png:" + path.join(images, "a.png")]);
+  const result = B.build({ root, out });
+  assert.equal(result.published.length, 3);
+  const made = fs.readdirSync(path.join(out, "images")).filter((n) => n !== "favicon.svg");
+  assert.equal(made.length, 6, made.join(", "));
+  const page = fs.readFileSync(path.join(out, "index.html"), "utf8");
+  const tiles = page.match(/src="images[^"]+"/g);
+  assert.equal(new Set(tiles).size, 3, tiles.join(", "));
+  assert.deepEqual(B.check({ out }), []);
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("build: a photo named like one of the site's own copies is left out and named", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  dirtyJpeg(path.join(root, "images"), "good-one.jpg");
+  dirtyJpeg(path.join(root, "images"), "trip-600.jpg");
+  const result = B.build({ root, out });
+  assert.deepEqual(result.published, ["good-one.jpg"]);
+  assert.match(result.skipped.find((s) => s.file === "trip-600.jpg").reason, /rename/i);
+  assert.ok(!fs.existsSync(path.join(out, "images", "trip-600.jpg")));
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+test("check: judges a file by what is in it, wherever it sits and whatever it is called", opts, () => {
+  const root = makeSite();
+  const out = path.join(root, "_site");
+  const dirty = dirtyJpeg(path.join(root, "images"), "good-one.jpg");
+  B.build({ root, out });
+  assert.deepEqual(B.check({ out }), []);
+
+  fs.writeFileSync(path.join(out, "images", "c.jfif"), dirty);
+  fs.writeFileSync(path.join(out, "data", "blob.bin"), dirty);
+  fs.writeFileSync(path.join(out, "js", "clip.dat"), Buffer.from("@@@@ftypheic@@@@".replace(/@/g, String.fromCharCode(0)), "latin1"));
+  const problems = B.check({ out });
+  assert.ok(problems.some((p) => /images\/c\.jfif: an original photo was copied through/.test(p)), problems.join(" | "));
+  assert.ok(problems.some((p) => /images\/c\.jfif: carries .*EXIF/.test(p)), problems.join(" | "));
+  assert.ok(problems.some((p) => /data\/blob\.bin: carries .*EXIF/.test(p)), problems.join(" | "));
+  assert.ok(problems.some((p) => /js\/clip\.dat: .*cannot be checked/.test(p)), problems.join(" | "));
+  fs.rmSync(root, { recursive: true, force: true });
+});

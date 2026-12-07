@@ -8,7 +8,7 @@ const G = require("../scripts/gallery-lib.js");
 /* ---------- which files are photos ---------- */
 
 test("photos: jpg, jpeg, png and webp in any letter case", () => {
-  for (const name of ["a.jpg", "a.JPG", "a.jpeg", "a.Png", "a.webp"]) assert.equal(G.isPhoto(name), true, name);
+  for (const name of ["a.jpg", "a.JPG", "a.jpeg", "a.Png", "a.webp", "a.jfif", "a.JPE"]) assert.equal(G.isPhoto(name), true, name);
 });
 
 test("photos: other files are not photos", () => {
@@ -80,6 +80,12 @@ test("name: the slug is safe for a web address whatever the name was", () => {
 
 test("slugs: two files that would share a name get told apart", () => {
   assert.deepEqual(G.uniqueSlugs(["trip", "trip", "air-show", "trip"]), ["trip", "trip-2", "air-show", "trip-3"]);
+  // A made-up name must not land on a name another photo already has.
+  for (const list of [["a-2", "a", "a"], ["a", "a", "a-2"], ["a", "a-2", "a", "a-2", "a-2-2"]]) {
+    const out = G.uniqueSlugs(list);
+    assert.equal(new Set(out).size, list.length, JSON.stringify(out));
+    list.forEach((slug, i) => assert.ok(out[i].startsWith(slug), JSON.stringify(out)));
+  }
 });
 
 /* ---------- the photo's own date ---------- */
@@ -230,9 +236,31 @@ test("camera data: XMP, Photoshop data, a second-picture block and a comment are
   assert.match(G.cameraData(jpeg(JFIF, seg(0xfe, Buffer.from("shot at home", "latin1"))))[0], /comment/);
 });
 
-test("camera data: only the header is read, so picture bytes that look like a marker do not trip it", () => {
-  const tail = Buffer.concat([seg(0xdb, Buffer.alloc(65)), seg(0xda, Buffer.alloc(6)), Buffer.from([0xff, 0xe1, 0x00, 0x08]), Buffer.from("Exif\0\0", "latin1"), Buffer.from([0xff, 0xd9])]);
-  assert.deepEqual(G.cameraData(Buffer.concat([SOI, JFIF, tail])), []);
+test("camera data: picture bytes are walked properly, so stuffed bytes and restart marks do not trip it", () => {
+  const scan = Buffer.concat([seg(0xdb, Buffer.alloc(65)), seg(0xda, Buffer.alloc(6)),
+    Buffer.from([0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xff, 0xd1, 0x78, 0xff, 0xd9])]);
+  assert.deepEqual(G.cameraData(Buffer.concat([SOI, JFIF, scan])), []);
+});
+
+test("camera data: a block tucked in after the picture data starts is still caught", () => {
+  const exif = seg(0xe1, Buffer.concat([Buffer.from("Exif", "latin1"), Buffer.alloc(2), Buffer.alloc(8)]));
+  const twoScans = Buffer.concat([SOI, JFIF, seg(0xda, Buffer.alloc(6)), Buffer.from([0x12, 0x34]), exif,
+    seg(0xda, Buffer.alloc(6)), Buffer.from([0x56, 0xff, 0xd9])]);
+  assert.match(G.cameraData(twoScans).join(" | "), /EXIF/);
+});
+
+test("camera data: anything stored after the end of the picture is caught", () => {
+  const withTrailer = Buffer.concat([jpeg(JFIF), Buffer.from("phone extras, maybe a second picture", "latin1")]);
+  assert.match(G.cameraData(withTrailer).join(" | "), /after the end of the picture/);
+  assert.match(G.cameraData(Buffer.concat([jpeg(JFIF), jpeg(JFIF)])).join(" | "), /after the end of the picture/);
+});
+
+test("camera data: a first block that is not the plain JFIF header is caught", () => {
+  assert.match(G.cameraData(jpeg(seg(0xe0, Buffer.from("JFXX\0thumbnail", "latin1"))))[0], /APP0/);
+});
+
+test("camera data: a JPEG whose picture data never ends is cut short, not passed", () => {
+  assert.match(G.cameraData(Buffer.concat([SOI, JFIF, seg(0xda, Buffer.alloc(6)), Buffer.from([0x12, 0x34])])).join(" | "), /cut short/);
 });
 
 const pngChunk = (type, body) => {
@@ -249,6 +277,8 @@ test("camera data: PNG is clean without it and caught with it", () => {
   assert.match(G.cameraData(png(pngChunk("eXIf", Buffer.alloc(12))))[0], /EXIF/);
   assert.match(G.cameraData(png(pngChunk("iTXt", Buffer.from("XML:com.adobe.xmp\0\0\0\0\0<x/>", "latin1"))))[0], /XMP/);
   assert.match(G.cameraData(png(pngChunk("zTXt", Buffer.from("Raw profile type exif\0\0abc", "latin1"))))[0], /EXIF/);
+  assert.match(G.cameraData(png(pngChunk("tEXt", Buffer.from("Comment\0taken at home", "latin1"))))[0], /text note \(Comment\)/);
+  assert.match(G.cameraData(png(pngChunk("iTXt", Buffer.from("GPSLatitude\0\0\0\0\x0034.1", "latin1"))))[0], /text note/);
 });
 
 const webp = (...chunks) => {
@@ -267,6 +297,43 @@ test("camera data: WebP is clean without it and caught with it", () => {
   assert.deepEqual(G.cameraData(webp(riff("VP8 ", Buffer.alloc(10)))), []);
   assert.match(G.cameraData(webp(riff("VP8X", Buffer.alloc(10)), riff("EXIF", Buffer.alloc(7)), riff("VP8 ", Buffer.alloc(10))))[0], /EXIF/);
   assert.match(G.cameraData(webp(riff("VP8X", Buffer.alloc(10)), riff("XMP ", Buffer.alloc(8))))[0], /XMP/);
+  const cut = webp(riff("VP8 ", Buffer.alloc(10)));
+  cut.writeUInt32LE(5000, 16); // the one block claims to be longer than the file
+  assert.match(G.cameraData(cut).join(" | "), /cut short/);
+});
+
+test("picture kind: read from the first bytes, whatever the file is called", () => {
+  assert.equal(G.pictureKind(jpeg(JFIF)), "jpeg");
+  assert.equal(G.pictureKind(png()), "png");
+  assert.equal(G.pictureKind(webp(riff("VP8 ", Buffer.alloc(10)))), "webp");
+  assert.equal(G.pictureKind(Buffer.from("GIF89a......", "latin1")), "gif");
+  assert.equal(G.pictureKind(Buffer.from("II*\0........", "latin1")), "tiff");
+  assert.equal(G.pictureKind(Buffer.from("MM\0*........", "latin1")), "tiff");
+  assert.equal(G.pictureKind(Buffer.from("\0\0\0\0ftypheic\0\0\0\0", "latin1")), "phone");
+  assert.equal(G.pictureKind(Buffer.from("\0\0\0\0ftypqt  \0\0\0\0", "latin1")), "phone");
+  assert.equal(G.pictureKind(Buffer.from("BM\0\0\0\0\0\0\0\0\0\0\0\0", "latin1")), "bmp");
+  for (const text of ["<svg xmlns='http://www.w3.org/2000/svg'/>", "body{}", "[]", "", "BMW is a car"]) {
+    assert.equal(G.pictureKind(Buffer.from(text)), null, text);
+  }
+});
+
+test("decoder: picked from the file ending, so a file is only ever read as what its name says", () => {
+  assert.equal(G.coderFor("a.jpg"), "jpeg");
+  assert.equal(G.coderFor("a.JPEG"), "jpeg");
+  assert.equal(G.coderFor("a.jfif"), "jpeg");
+  assert.equal(G.coderFor("a.png"), "png");
+  assert.equal(G.coderFor("a.WebP"), "webp");
+  assert.equal(G.coderFor("a.heic"), null);
+});
+
+test("file types: a sized name is called out, and an unknown type gets a plain reason", () => {
+  assert.match(G.unsupportedReason("trip-600.jpg"), /rename/i);
+  assert.match(G.unsupportedReason("scan.pjpeg"), /not published/i);
+  assert.match(G.unsupportedReason("notes.txt"), /not published/i);
+  assert.equal(G.unsupportedReason("favicon.svg"), null);
+  assert.equal(G.passesThrough("favicon.svg"), true);
+  assert.equal(G.passesThrough("favicon.ico"), false);
+  assert.equal(G.passesThrough("a.jpg"), false);
 });
 
 test("camera data: a file that is not a picture, or is cut short, is reported and never passed", () => {

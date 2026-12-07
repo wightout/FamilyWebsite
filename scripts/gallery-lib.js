@@ -5,7 +5,13 @@
 
 const START = "<!-- GALLERY:START -->";
 const END = "<!-- GALLERY:END -->";
-const PHOTO_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
+// Photo endings the site accepts, and the one decoder each is read with. A file is only ever read as what
+// its name says, so a file dressed up under the wrong ending fails to convert and is left out.
+const CODERS = { ".jpg": "jpeg", ".jpeg": "jpeg", ".jfif": "jpeg", ".jpe": "jpeg", ".png": "png", ".webp": "webp" };
+// The only files in images/ that are published as they are.
+const PASS_THROUGH = new Set([".svg"]);
+const SIZED_NAME = "Its name ends in -600 or -1600, which the site keeps for its own copies. Rename it.";
+const NOT_PUBLISHED = "This file type is not published. Photos need to be JPEG, PNG or WebP.";
 // Picture formats people do push, which the site cannot turn into a web photo.
 const UNSUPPORTED = {
   ".heic": "HEIC photos are not supported. Export it as JPEG.",
@@ -35,12 +41,31 @@ function isSizedCopy(filename) {
   return new RegExp("-(" + SIZES.join("|") + ")\\.jpe?g$", "i").test(filename);
 }
 
-function isPhoto(filename) {
-  return PHOTO_EXTS.has(extOf(filename)) && !isSizedCopy(filename);
+function coderFor(filename) {
+  return CODERS[extOf(filename)] || null;
 }
 
+function isPhoto(filename) {
+  return Boolean(coderFor(filename)) && !isSizedCopy(filename);
+}
+
+function passesThrough(filename) {
+  return PASS_THROUGH.has(extOf(filename));
+}
+
+// True for a file that is meant to be a picture, whether or not the site can use it.
+function looksLikePicture(filename) {
+  const ext = extOf(filename);
+  return Boolean(CODERS[ext] || UNSUPPORTED[ext]);
+}
+
+// Why a file in images/ will not be published, or null when it will be (a photo, or the favicon).
 function unsupportedReason(filename) {
-  return UNSUPPORTED[extOf(filename)] || null;
+  const name = String(filename);
+  if (name.startsWith(".") || passesThrough(name)) return null;
+  if (UNSUPPORTED[extOf(name)]) return UNSUPPORTED[extOf(name)];
+  if (isSizedCopy(name)) return SIZED_NAME;
+  return isPhoto(name) ? null : NOT_PUBLISHED;
 }
 
 function titleCase(value) {
@@ -85,12 +110,14 @@ function parsePhotoName(filename) {
   };
 }
 
+// Gives every photo its own output name. A repeat gets -2, -3 and so on, skipping any name already taken.
 function uniqueSlugs(slugs) {
-  const seen = new Map();
+  const taken = new Set();
   return slugs.map((slug) => {
-    const count = (seen.get(slug) || 0) + 1;
-    seen.set(slug, count);
-    return count === 1 ? slug : slug + "-" + count;
+    let name = slug;
+    for (let n = 2; taken.has(name); n += 1) name = slug + "-" + n;
+    taken.add(name);
+    return name;
   });
 }
 
@@ -171,16 +198,22 @@ function ascii(buf, from, length) { return buf.toString("latin1", from, Math.min
 
 // Only a short list of header blocks is allowed in a published JPEG: the JFIF header, a colour profile
 // and Adobe's colour marker. Anything else that can carry words or numbers about the photo is reported.
+// Walks the whole file, block by block, through the picture data to the end mark.
 function jpegFindings(buf) {
   const found = [];
   let at = 2;
-  while (at + 4 <= buf.length) {
+  while (at + 2 <= buf.length) {
     if (buf[at] !== 0xff) return found.concat("the file is damaged");
     const marker = buf[at + 1];
     if (marker === 0xff) { at += 1; continue; }               // fill byte
-    if (marker === 0xda) return found;                        // picture data starts: the header is done
-    if (marker === 0xd9) break;
+    if (marker === 0xd9) {                                    // the end of the picture
+      if (at + 2 < buf.length) found.push("data stored after the end of the picture");
+      return found;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) { at += 2; continue; } // marks with no body
+    if (at + 4 > buf.length) break;
     const length = buf.readUInt16BE(at + 2);
+    if (length < 2) return found.concat("the file is damaged");
     const body = at + 4;
     if (marker === 0xe1) {
       if (ascii(buf, body, 6) === "Exif\0\0") found.push("EXIF camera data");
@@ -191,12 +224,22 @@ function jpegFindings(buf) {
     } else if (marker === 0xfe) {
       found.push("a text comment");
     } else if (marker >= 0xe0 && marker <= 0xef) {
-      const ok = marker === 0xe0 ||
+      const ok = (marker === 0xe0 && ascii(buf, body, 5) === "JFIF\0") ||
         (marker === 0xe2 && ascii(buf, body, 12) === "ICC_PROFILE\0") ||
         (marker === 0xee && ascii(buf, body, 5) === "Adobe");
       if (!ok) found.push("an extra data block (APP" + (marker - 0xe0) + ")");
     }
     at += 2 + length;
+    if (marker === 0xda) {
+      // Picture data. It runs to the next real mark: FF 00 is a stuffed byte and FF D0 to D7 are restart marks.
+      while (at < buf.length) {
+        if (buf[at] !== 0xff) { at += 1; continue; }
+        const next = buf[at + 1];
+        if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) { at += 2; continue; }
+        if (next === 0xff) { at += 1; continue; }
+        break;
+      }
+    }
   }
   return found.concat("the file is cut short");
 }
@@ -207,13 +250,18 @@ function pngFindings(buf) {
   while (at + 8 <= buf.length) {
     const length = buf.readUInt32BE(at);
     const type = ascii(buf, at + 4, 4);
-    if (type === "IEND") return found;
+    if (type === "IEND") {
+      if (at + 12 < buf.length) found.push("data stored after the end of the picture");
+      return found.filter(Boolean);
+    }
     if (type === "eXIf") found.push("EXIF camera data");
     if (type === "tEXt" || type === "zTXt" || type === "iTXt") {
       const keyword = ascii(buf, at + 8, Math.min(length, 80)).split("\0")[0];
       if (keyword === "XML:com.adobe.xmp") found.push("XMP data");
       else if (/^Raw profile type/i.test(keyword)) {
         found.push(/exif|app1/i.test(keyword) ? "EXIF camera data" : /icc|icm/i.test(keyword) ? null : "a stored profile (" + keyword + ")");
+      } else if (keyword !== "Software") {
+        found.push("a text note (" + keyword.replace(/[^ -~]/g, "?").slice(0, 40) + ")");
       }
     }
     at += 12 + length;
@@ -229,9 +277,23 @@ function webpFindings(buf) {
     const length = buf.readUInt32LE(at + 4);
     if (type === "EXIF") found.push("EXIF camera data");
     if (type === "XMP ") found.push("XMP data");
+    if (at + 8 + length > buf.length) return found.concat("the file is cut short");
     at += 8 + length + (length % 2);
   }
   return found;
+}
+
+// What kind of picture a file really is, judged by its first bytes and not by its name. Null for anything
+// that is not a picture. "phone" covers HEIC, AVIF and phone video, which all start the same way.
+function pictureKind(buf) {
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "jpeg";
+  if (buf.length >= 8 && buf[0] === 0x89 && ascii(buf, 1, 3) === "PNG") return "png";
+  if (buf.length >= 12 && ascii(buf, 0, 4) === "RIFF" && ascii(buf, 8, 4) === "WEBP") return "webp";
+  if (buf.length >= 6 && ascii(buf, 0, 4) === "GIF8") return "gif";
+  if (buf.length >= 4 && (ascii(buf, 0, 4) === "II*\0" || ascii(buf, 0, 4) === "MM\0*")) return "tiff";
+  if (buf.length >= 12 && ascii(buf, 4, 4) === "ftyp") return "phone";
+  if (buf.length >= 14 && ascii(buf, 0, 2) === "BM" && buf.readUInt32LE(6) === 0) return "bmp";
+  return null;
 }
 
 // What a picture file carries that should not be published. An empty list means it is clean.
@@ -252,5 +314,6 @@ function skippedSummary(skipped) {
 module.exports = {
   START, END, SIZES,
   isPhoto, isSizedCopy, unsupportedReason, parsePhotoName, uniqueSlugs, parseCameraDate,
-  photoCaption, sortPhotos, buildFigure, injectGallery, cameraData, skippedSummary
+  photoCaption, sortPhotos, buildFigure, injectGallery, cameraData, skippedSummary,
+  coderFor, passesThrough, looksLikePicture, pictureKind
 };
