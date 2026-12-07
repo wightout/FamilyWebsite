@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Velvet Runway — The Enriquez Family</title>
+  <title>Velvet Runway | The Enriquez Family</title>
 
   <!-- SEO -->
-  <meta name="description" content="Velvet Runway is the Enriquez family's private aviation hub — tracking local airport events, flight logbook entries, METAR/TAF weather, and family photo memories." />
+  <meta name="description" content="Velvet Runway is the Enriquez family's private aviation hub: local airport events, flight logbook entries, METAR and TAF weather, and family photo memories." />
   <meta name="robots" content="noindex" />
   <meta name="theme-color" content="#2a4d4f" />
   <link rel="canonical" href="https://wightout.github.io/FamilyWebsite/" />
@@ -18,7 +18,7 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://wightout.github.io/FamilyWebsite/" />
-  <meta property="og:title" content="Velvet Runway — The Enriquez Family" />
+  <meta property="og:title" content="Velvet Runway | The Enriquez Family" />
   <meta property="og:description" content="The Enriquez family aviation hub: local weather, flight logbook, events, and photo hangar." />
 
   <!-- Performance: preconnect for Google Fonts (already loaded in styles.css) -->
@@ -39,20 +39,12 @@
       </div>
     </div>
     <nav class="site-nav" role="navigation" aria-label="Main navigation">
-      <a href="#weather">METAR/TAF</a>
-      <a href="#sun">Sun</a>
+      <a href="#weather">Weather</a>
       <a href="#airports">Airports</a>
       <a href="#events">Events</a>
       <a href="#logbook">Logbook</a>
       <a href="#gallery">Gallery</a>
     </nav>
-    <form class="newsletter-form" id="newsletterForm" action="https://formspree.io/f/YOUR_FORM_ID" method="POST" novalidate>
-      <label class="sr-only" for="newsletterEmail">Email address</label>
-      <input id="newsletterEmail" name="email" type="email" placeholder="Email for the quarterly aviation roundup" required />
-      <span class="newsletter-note">Quarterly newsletter with our family aviation highlights.</span>
-      <button class="primary-cta" type="submit" id="newsletterBtn">Join Our Flight List</button>
-      <span class="newsletter-success" id="newsletterSuccess" aria-live="polite"></span>
-    </form>
   </header>
 
   <main id="main-content">
@@ -113,7 +105,7 @@
     <section id="sun" class="section sun-section">
       <div class="section-heading">
         <h3>Sun &amp; Twilight</h3>
-        <p>Civil twilight times for your nearest airports — essential for VFR planning.</p>
+        <p>Civil twilight times for your nearest airports, for planning a flight in daylight.</p>
       </div>
       <div class="sun-grid" id="sunGrid">
         <p class="wx-text">Loading sun data…</p>
@@ -129,25 +121,22 @@
           mid-century moments in one warm, modern home on the web.
         </p>
         <div class="hero-actions">
-          <button class="primary-cta" id="btnAddNextEvent">Add Next Event</button>
+          <button class="primary-cta" id="btnSeeEvents">See events</button>
           <button class="ghost-cta" id="btnShareCalendar">Share the Calendar</button>
+          <span class="share-note" id="shareNote" role="status"></span>
         </div>
         <div class="hero-meta">
           <div>
             <p class="meta-label">Nearest Airfields</p>
             <p class="meta-value">KPOC • KCCB • KRAL</p>
           </div>
-          <div>
-            <p class="meta-label">This Month</p>
-            <p class="meta-value">4 fly-ins • 2 museum nights</p>
+          <div id="heroComingUpItem" hidden>
+            <p class="meta-label">Coming Up</p>
+            <p class="meta-value" id="heroComingUp"></p>
           </div>
           <div>
             <p class="meta-label">Tracking Radius</p>
             <p class="meta-value">50 miles • Top 15 list</p>
-          </div>
-          <div>
-            <p class="meta-label">Weather Watch</p>
-            <p class="meta-value">KPOC • KCCB • KRAL</p>
           </div>
         </div>
       </div>
@@ -157,14 +146,6 @@
           <div id="heroEventsList">
             <p class="event-meta">Loading events…</p>
           </div>
-        </div>
-        <div class="panel-stamp">
-          <p class="stamp-title">Jet Age Checklist</p>
-          <ul>
-            <li>Polaroid wall updated</li>
-            <li>Flight log digitized</li>
-            <li>Retro soundtrack queued</li>
-          </ul>
         </div>
       </div>
     </section>
@@ -213,8 +194,12 @@
         <p>Curated within ~50 miles of 91767. Links go to official event pages.</p>
       </div>
       <div class="card-grid" id="eventsGrid">
-        <p class="wx-text">Loading events…</p>
+        <p class="empty-note">Loading events…</p>
       </div>
+      <details class="past-events" id="pastEvents" hidden>
+        <summary id="pastEventsTitle">Past events</summary>
+        <div class="card-grid" id="pastEventsGrid"></div>
+      </details>
       <p class="fineprint" id="eventsFineprint">Events near Pomona, CA (91767). Sourced from local airports and museums.</p>
     </section>
 
@@ -222,8 +207,7 @@
       <div>
         <h3>Family Flight Logbook</h3>
         <p>
-          Capture tail numbers, routes, notes, and favorite moments. Each entry becomes a
-          keepsake you can sort by destination, aircraft, or season.
+          Capture tail numbers, routes, notes, and favorite moments, one flight at a time.
         </p>
         <div class="logbook" id="logbookList">
           <p class="logbook-empty">Loading flight entries…</p>
@@ -235,11 +219,11 @@
         <form id="logbookForm">
           <label>
             Flight name
-            <input id="logbookName" type="text" placeholder="Evening Loop Over the Bay" />
+            <input id="logbookName" type="text" placeholder="Evening lap around the valley" />
           </label>
           <label>
             Date &amp; location
-            <input id="logbookDateLoc" type="text" placeholder="Feb 18 • Palo Alto" />
+            <input id="logbookDateLoc" type="text" placeholder="Feb 18 • Brackett Field" />
           </label>
           <div class="logbook-form-row">
             <label>
@@ -256,6 +240,7 @@
             <textarea id="logbookMemory" rows="4" placeholder="Favorite moment from the flight..."></textarea>
           </label>
           <button class="primary-cta" id="logbookSaveBtn" type="button">Save Entry</button>
+          <p class="fineprint form-note">Entries you save here stay on this device. Nobody else sees them.</p>
         </form>
       </div>
     </section>
@@ -263,7 +248,7 @@
     <section id="gallery" class="section">
       <div class="section-heading">
         <h3>Photo Hangar</h3>
-        <p>Mix family portraits with vintage travel posters for a jet-age moodboard.</p>
+        <p>Family photos from the ramp, the museum floor and the cockpit. Pick one to see it full size.</p>
       </div>
       <div class="gallery-grid">
         <!-- GALLERY:START -->
@@ -322,7 +307,7 @@
   </footer>
   <script src="js/core.js"></script>
   <script>
-    let allEvents = [];
+    let upcomingEvents = [];
 
     function escHtml(s) {
       return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -731,12 +716,21 @@
       grid.innerHTML = cards.join("");
     }
 
-    /* ---------- Events JSON loader ---------- */
-    function isPastEvent(event) {
-      const match = event.date.match(/(\w+),\s+(\w+)\s+(\d+),\s+(\d{4})/);
-      if (!match) return false;
-      const eventDate = new Date(`${match[2]} ${match[3]}, ${match[4]}`);
-      return eventDate < new Date();
+    /* ---------- Events ---------- */
+    const eventsReady = !!Core && ["splitEvents", "comingUpText", "buildIcs", "parseEventDate"].every(function(name) {
+      return typeof Core[name] === "function";
+    });
+
+    function emptyOut(el) { while (el.firstChild) el.removeChild(el.firstChild); }
+    function notePara(className, text) {
+      const p = document.createElement("p");
+      p.className = className;
+      p.textContent = text;
+      return p;
+    }
+    function venueLine(event) {
+      if (event.venue && event.city) return event.venue + " (" + event.city + ")";
+      return event.venue || event.city || "";
     }
 
     function buildEventCard(event) {
@@ -744,20 +738,13 @@
       article.className = "event-card";
 
       const h4 = document.createElement("h4");
-      h4.textContent = event.title;
+      h4.textContent = event.title || "Untitled event";
       article.appendChild(h4);
 
-      const meta = document.createElement("p");
-      meta.className = "card-meta";
-      meta.textContent = `${event.date} \u2022 ${event.time} \u2022 ${event.venue} (${event.city})`;
-      article.appendChild(meta);
+      article.appendChild(notePara("card-meta", [event.date, event.time, venueLine(event)].filter(Boolean).join(" \u2022 ")));
+      if (event.description) article.appendChild(notePara("card-body", event.description));
 
-      const body = document.createElement("p");
-      body.className = "card-body";
-      body.textContent = event.description;
-      article.appendChild(body);
-
-      if (event.url) {
+      if (event.url && /^https?:\/\//i.test(event.url)) {
         const link = document.createElement("a");
         link.className = "text-cta";
         link.href = event.url;
@@ -766,15 +753,6 @@
         link.textContent = "View Event";
         article.appendChild(link);
       }
-
-      if (isPastEvent(event)) {
-        article.classList.add("past-event");
-        const badge = document.createElement("span");
-        badge.className = "past-badge";
-        badge.textContent = "Past Event";
-        meta.prepend(badge);
-      }
-
       return article;
     }
 
@@ -783,88 +761,81 @@
       div.className = "event";
 
       const inner = document.createElement("div");
-
-      const titleEl = document.createElement("p");
-      titleEl.className = "event-title";
-      titleEl.textContent = event.title;
-
-      const metaEl = document.createElement("p");
-      metaEl.className = "event-meta";
-      // Parse day-of-week from date string, e.g. "Saturday, Mar 22, 2026"
-      const dayMatch = event.date.match(/^(\w+),/);
-      const dayOfWeek = dayMatch ? dayMatch[1] : event.date;
-      metaEl.textContent = `${dayOfWeek} \u2022 ${event.time} \u2022 ${event.venue}`;
-
-      inner.appendChild(titleEl);
-      inner.appendChild(metaEl);
+      inner.appendChild(notePara("event-title", event.title || "Untitled event"));
+      // "Saturday, Mar 22, 2026" reads as "Saturday, Mar 22" here.
+      const day = String(event.date || "").replace(/,?\s*\d{4}$/, "");
+      inner.appendChild(notePara("event-meta", [day, event.time, event.venue].filter(Boolean).join(" \u2022 ")));
       div.appendChild(inner);
 
-      if (event.tags && event.tags.length > 0) {
+      if (Array.isArray(event.tags) && event.tags.length > 0) {
         const tag = document.createElement("span");
         tag.className = "event-tag";
         tag.textContent = event.tags[0];
         div.appendChild(tag);
       }
-
       return div;
     }
 
     async function loadEvents() {
       const eventsGrid = document.getElementById("eventsGrid");
       const heroList = document.getElementById("heroEventsList");
+      const pastBlock = document.getElementById("pastEvents");
+      const pastGrid = document.getElementById("pastEventsGrid");
+      const pastTitle = document.getElementById("pastEventsTitle");
+      const comingItem = document.getElementById("heroComingUpItem");
+      const comingEl = document.getElementById("heroComingUp");
 
-      let loadedEvents = [];
-      try {
-        const r = await fetch("data/events.json", { cache: "no-store" });
-        if (!r.ok) throw new Error("Events data missing");
-        const data = await r.json();
-        loadedEvents = Array.isArray(data.events) ? data.events : [];
-      } catch {
+      let loaded = null;
+      if (eventsReady) {
+        try {
+          const r = await fetch("data/events.json", { cache: "no-store" });
+          if (!r.ok) throw new Error("Events data missing");
+          const data = await r.json();
+          loaded = Array.isArray(data.events) ? data.events : [];
+        } catch {
+          loaded = null;
+        }
+      }
+      if (!loaded) {
         if (eventsGrid) {
-          while (eventsGrid.firstChild) eventsGrid.removeChild(eventsGrid.firstChild);
-          const msg = document.createElement("p");
-          msg.className = "wx-text";
-          msg.textContent = "Unable to load events. Please check back later.";
-          eventsGrid.appendChild(msg);
+          emptyOut(eventsGrid);
+          eventsGrid.appendChild(notePara("empty-note", "Unable to load events. Please check back later."));
         }
         if (heroList) {
-          while (heroList.firstChild) heroList.removeChild(heroList.firstChild);
-          const msg = document.createElement("p");
-          msg.className = "event-meta";
-          msg.textContent = "No events available.";
-          heroList.appendChild(msg);
+          emptyOut(heroList);
+          heroList.appendChild(notePara("event-meta", "Unable to load events."));
         }
         return;
       }
 
-      // Store in module-level variable for ICS export and other features
-      allEvents = loadedEvents;
+      const split = Core.splitEvents(loaded, Date.now());
+      upcomingEvents = split.upcoming;
 
-      // Render main events grid
+      // Main grid: what is coming up, or one plain line when nothing is.
       if (eventsGrid) {
-        while (eventsGrid.firstChild) eventsGrid.removeChild(eventsGrid.firstChild);
-        if (loadedEvents.length === 0) {
-          const msg = document.createElement("p");
-          msg.className = "wx-text";
-          msg.textContent = "No upcoming events found.";
-          eventsGrid.appendChild(msg);
-        } else {
-          loadedEvents.forEach(event => eventsGrid.appendChild(buildEventCard(event)));
-        }
+        emptyOut(eventsGrid);
+        if (split.upcoming.length === 0) eventsGrid.appendChild(notePara("empty-note", Core.EMPTY_EVENTS));
+        else split.upcoming.forEach(function(event) { eventsGrid.appendChild(buildEventCard(event)); });
       }
 
-      // Render hero panel: first 3 upcoming (non-past) events
+      // Past events fold away under the grid.
+      if (pastBlock && pastGrid && pastTitle) {
+        emptyOut(pastGrid);
+        split.past.forEach(function(event) { pastGrid.appendChild(buildEventCard(event)); });
+        pastTitle.textContent = "Past events (" + split.past.length + ")";
+        pastBlock.hidden = split.past.length === 0;
+      }
+
+      // Hero: a count taken from the same list, and the next three.
+      // With nothing coming up the count is left off; the card beside it already says so.
+      if (comingItem && comingEl) {
+        comingEl.textContent = Core.comingUpText(split.upcoming.length);
+        comingItem.hidden = split.upcoming.length === 0;
+      }
       if (heroList) {
-        while (heroList.firstChild) heroList.removeChild(heroList.firstChild);
-        const upcoming = loadedEvents.filter(e => !isPastEvent(e)).slice(0, 3);
-        if (upcoming.length === 0) {
-          const msg = document.createElement("p");
-          msg.className = "event-meta";
-          msg.textContent = "No upcoming events right now.";
-          heroList.appendChild(msg);
-        } else {
-          upcoming.forEach(event => heroList.appendChild(buildHeroEventItem(event)));
-        }
+        emptyOut(heroList);
+        if (split.upcoming.length === 0) heroList.appendChild(notePara("event-meta", Core.EMPTY_EVENTS));
+        else split.upcoming.slice(0, 3).forEach(function(event) { heroList.appendChild(buildHeroEventItem(event)); });
       }
     }
 
@@ -1056,52 +1027,19 @@
       btnPrintLogbook.addEventListener("click", () => { window.print(); });
     }
 
-    /* B. Share the Calendar — generate & download .ics */
-    function buildICS(events) {
-      const pad = (n) => String(n).padStart(2, "0");
-      function toICSDate(dateStr) {
-        // dateStr format: "Saturday, Mar 22, 2026"
-        const d = new Date(dateStr);
-        if (Number.isNaN(d.getTime())) return null;
-        return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
-      }
-      const lines = [
-        "BEGIN:VCALENDAR",
-        "VERSION:2.0",
-        "PRODID:-//Velvet Runway//Family Aviation Calendar//EN",
-        "CALSCALE:GREGORIAN",
-        "METHOD:PUBLISH",
-        "X-WR-CALNAME:Velvet Runway Events",
-        "X-WR-TIMEZONE:America/Los_Angeles"
-      ];
-      events.forEach((ev) => {
-        const dtstart = toICSDate(ev.date);
-        if (!dtstart) return;
-        const uid = `velvetrunway-event-${ev.id || Date.now()}@velvetrunway`;
-        const summary = (ev.title || "").replace(/,/g, "\\,").replace(/;/g, "\\;");
-        const description = (ev.description || "").replace(/,/g, "\\,").replace(/;/g, "\\;").replace(/\n/g, "\\n");
-        const location = [ev.venue, ev.city].filter(Boolean).join(", ").replace(/,/g, "\\,");
-        lines.push("BEGIN:VEVENT");
-        lines.push(`UID:${uid}`);
-        lines.push(`DTSTART;VALUE=DATE:${dtstart}`);
-        const endD = new Date(`${dtstart.slice(0,4)}-${dtstart.slice(4,6)}-${dtstart.slice(6,8)}`);
-        endD.setDate(endD.getDate() + 1);
-        const dtend = `${endD.getFullYear()}${pad(endD.getMonth()+1)}${pad(endD.getDate())}`;
-        lines.push(`DTEND;VALUE=DATE:${dtend}`);
-        lines.push(`SUMMARY:${summary}`);
-        if (description) lines.push(`DESCRIPTION:${description}`);
-        if (location) lines.push(`LOCATION:${location}`);
-        if (ev.url) lines.push(`URL:${ev.url}`);
-        lines.push("END:VEVENT");
-      });
-      lines.push("END:VCALENDAR");
-      return lines.join("\r\n");
-    }
-
+    /* B. Share the Calendar: download a calendar file (.ics) of what is coming up */
     const btnShareCalendar = document.getElementById("btnShareCalendar");
     if (btnShareCalendar) {
       btnShareCalendar.addEventListener("click", () => {
-        const icsContent = buildICS(allEvents);
+        const shareNote = document.getElementById("shareNote");
+        const dated = eventsReady ? upcomingEvents.filter(function(event) { return Core.parseEventDate(event.date); }) : [];
+        if (dated.length === 0) {
+          // Clear first so a second press is read out again.
+          if (shareNote) { shareNote.textContent = ""; setTimeout(function() { shareNote.textContent = "Nothing to share yet."; }, 50); }
+          return;
+        }
+        if (shareNote) shareNote.textContent = "";
+        const icsContent = Core.buildIcs(dated);
         const blob = new Blob([icsContent], { type: "text/calendar;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -1122,62 +1060,12 @@
       });
     }
 
-    /* D. Add Next Event — scroll to events section */
-    const btnAddNextEvent = document.getElementById("btnAddNextEvent");
-    if (btnAddNextEvent) {
-      btnAddNextEvent.addEventListener("click", () => {
+    /* D. See events: scroll to the events section */
+    const btnSeeEvents = document.getElementById("btnSeeEvents");
+    if (btnSeeEvents) {
+      btnSeeEvents.addEventListener("click", () => {
         const eventsSection = document.getElementById("events");
         if (eventsSection) eventsSection.scrollIntoView({ behavior: "smooth" });
-      });
-    }
-
-    /* ========== NEWSLETTER FORM (Formspree) ========== */
-    const newsletterForm = document.getElementById("newsletterForm");
-    const newsletterBtn = document.getElementById("newsletterBtn");
-    const newsletterEmailEl = document.getElementById("newsletterEmail");
-    const newsletterSuccess = document.getElementById("newsletterSuccess");
-
-    function setNewsletterSignedUp(msg) {
-      if (!newsletterBtn || !newsletterEmailEl) return;
-      newsletterBtn.textContent = "You're on the list!";
-      newsletterBtn.disabled = true;
-      newsletterEmailEl.disabled = true;
-      if (newsletterSuccess) {
-        newsletterSuccess.textContent = msg || "Thanks! We'll add you to our flight list.";
-      }
-      try { localStorage.setItem("velvetrunway-newsletter-done", "1"); } catch { /* ok */ }
-    }
-
-    // Restore signed-up state on page load
-    if (localStorage.getItem("velvetrunway-newsletter-done")) {
-      setNewsletterSignedUp();
-    }
-
-    if (newsletterForm) {
-      newsletterForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const email = newsletterEmailEl ? newsletterEmailEl.value.trim() : "";
-        if (!email) return;
-
-        newsletterBtn.disabled = true;
-        newsletterBtn.textContent = "Sending\u2026";
-
-        try {
-          const resp = await fetch(newsletterForm.action, {
-            method: "POST",
-            headers: { "Accept": "application/json", "Content-Type": "application/json" },
-            body: JSON.stringify({ email })
-          });
-          if (resp.ok) {
-            setNewsletterSignedUp("Thanks! You're on our flight list.");
-          } else {
-            newsletterBtn.textContent = "Oops \u2014 try again";
-            newsletterBtn.disabled = false;
-          }
-        } catch {
-          newsletterBtn.textContent = "Oops \u2014 try again";
-          newsletterBtn.disabled = false;
-        }
       });
     }
 
@@ -1191,30 +1079,25 @@
       const imgEl = document.getElementById("lightboxImg");
       const captionEl = document.getElementById("lightboxCaption");
 
-      if (!lightbox) return;
+      if (!lightbox || !closeBtn) return;
 
-      // Collect all gallery tiles
       let tiles = [];
       let currentIndex = 0;
+      let opener = null;   // the tile that opened the viewer, so focus can go back to it
 
       function getTiles() {
         tiles = Array.from(document.querySelectorAll(".gallery-tile"));
       }
+      function isOpen() { return lightbox.classList.contains("is-open"); }
 
-      function openLightbox(index) {
-        getTiles();
-        if (tiles.length === 0) return;
-        currentIndex = ((index % tiles.length) + tiles.length) % tiles.length;
-        showSlide(currentIndex);
-        lightbox.classList.add("is-open");
-        document.body.classList.add("lightbox-active");
-        closeBtn.focus();
-      }
-
-      function closeLightbox() {
-        lightbox.classList.remove("is-open");
-        document.body.classList.remove("lightbox-active");
-      }
+      // The tiles are plain figures in the markup. Make each one reachable and usable from the keyboard.
+      getTiles();
+      tiles.forEach(function(tile) {
+        const caption = tile.querySelector("figcaption");
+        tile.tabIndex = 0;
+        tile.setAttribute("role", "button");
+        tile.setAttribute("aria-label", "Open photo: " + (caption ? caption.textContent.trim() : "photo"));
+      });
 
       function showSlide(index) {
         if (tiles.length === 0) return;
@@ -1225,51 +1108,77 @@
           imgEl.src = tileImg ? tileImg.src : "";
           imgEl.alt = tileImg ? (tileImg.alt || "") : "";
         }
-        if (captionEl) {
-          captionEl.textContent = tileCaption ? tileCaption.textContent : "";
-        }
-        // Show/hide nav arrows based on count
-        if (prevBtn) prevBtn.style.display = tiles.length > 1 ? "" : "none";
-        if (nextBtn) nextBtn.style.display = tiles.length > 1 ? "" : "none";
+        if (captionEl) captionEl.textContent = tileCaption ? tileCaption.textContent : "";
+        const many = tiles.length > 1;
+        if (prevBtn) prevBtn.hidden = !many;
+        if (nextBtn) nextBtn.hidden = !many;
       }
 
-      function prev() {
+      function openLightbox(index, from) {
         getTiles();
-        currentIndex = (currentIndex - 1 + tiles.length) % tiles.length;
+        if (tiles.length === 0) return;
+        opener = from || null;
+        currentIndex = ((index % tiles.length) + tiles.length) % tiles.length;
+        showSlide(currentIndex);
+        lightbox.classList.add("is-open");
+        document.body.classList.add("lightbox-active");
+        closeBtn.focus();
+      }
+
+      function closeLightbox() {
+        if (!isOpen()) return;
+        lightbox.classList.remove("is-open");
+        document.body.classList.remove("lightbox-active");
+        if (opener && document.contains(opener)) opener.focus();
+        opener = null;
+      }
+
+      function step(by) {
+        getTiles();
+        if (tiles.length === 0) return;
+        currentIndex = (currentIndex + by + tiles.length) % tiles.length;
         showSlide(currentIndex);
       }
 
-      function next() {
-        getTiles();
-        currentIndex = (currentIndex + 1) % tiles.length;
-        showSlide(currentIndex);
+      function tileFrom(target) {
+        return target && target.closest ? target.closest(".gallery-tile") : null;
       }
 
-      // Attach click handlers to gallery tiles (delegate from .gallery-grid for future tiles)
-      document.addEventListener("click", (e) => {
-        const tile = e.target.closest(".gallery-tile");
+      document.addEventListener("click", function(e) {
+        const tile = tileFrom(e.target);
         if (!tile) return;
         getTiles();
         const index = tiles.indexOf(tile);
-        if (index !== -1) openLightbox(index);
+        if (index !== -1) openLightbox(index, tile);
       });
 
-      // Add cursor pointer to gallery tiles
-      document.querySelectorAll(".gallery-tile").forEach(t => {
-        t.style.cursor = "pointer";
-      });
-
-      if (closeBtn) closeBtn.addEventListener("click", closeLightbox);
+      closeBtn.addEventListener("click", closeLightbox);
       if (backdrop) backdrop.addEventListener("click", closeLightbox);
-      if (prevBtn) prevBtn.addEventListener("click", (e) => { e.stopPropagation(); prev(); });
-      if (nextBtn) nextBtn.addEventListener("click", (e) => { e.stopPropagation(); next(); });
+      if (prevBtn) prevBtn.addEventListener("click", function(e) { e.stopPropagation(); step(-1); });
+      if (nextBtn) nextBtn.addEventListener("click", function(e) { e.stopPropagation(); step(1); });
 
-      // Keyboard navigation
-      document.addEventListener("keydown", (e) => {
-        if (!lightbox.classList.contains("is-open")) return;
-        if (e.key === "Escape") closeLightbox();
-        if (e.key === "ArrowLeft") prev();
-        if (e.key === "ArrowRight") next();
+      document.addEventListener("keydown", function(e) {
+        if (!isOpen()) {
+          // Enter or Space on a tile opens it. Space must not scroll the page.
+          const tile = tileFrom(e.target);
+          if (tile && e.target === tile && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            getTiles();
+            openLightbox(tiles.indexOf(tile), tile);
+          }
+          return;
+        }
+        if (e.key === "Escape") { closeLightbox(); return; }
+        if (e.key === "ArrowLeft") { step(-1); return; }
+        if (e.key === "ArrowRight") { step(1); return; }
+        if (e.key === "Tab") {
+          // Keep Tab inside the viewer while it is open.
+          const stops = [closeBtn, prevBtn, nextBtn].filter(function(b) { return b && !b.hidden; });
+          const at = stops.indexOf(document.activeElement);
+          const to = at === -1 ? 0 : (at + (e.shiftKey ? -1 : 1) + stops.length) % stops.length;
+          e.preventDefault();
+          stops[to].focus();
+        }
       });
     })();
   </script>

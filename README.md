@@ -6,7 +6,7 @@ Aviation-themed family website with live airport weather, a photo gallery, a fli
 
 - Plain HTML, CSS and JavaScript. No frameworks and no build step.
 - `index.html` is the whole page. `styles.css` is the look.
-- `js/core.js` holds the weather rules: reading, timing, choosing and decoding reports. The page and the tests both use it.
+- `js/core.js` holds the rules the page runs on: reading, timing, choosing and decoding weather reports, sorting events into upcoming and past, and building the calendar file. The page and the tests both use it.
 
 ## Where the weather comes from
 
@@ -23,6 +23,10 @@ What the weather card shows:
 - Brackett only reports while its tower is open, so it shows OLD overnight.
 
 A visitor's browser contacts those two weather hosts and sunrise-sunset.org directly. No keys and no accounts.
+
+## Events
+
+Events live in `data/events.json`. Write the date as `Saturday, Mar 22, 2026` (the weekday is optional). The page sorts them itself: an event moves to "Past events" the day after it happens, and when nothing is coming up the page says so. "Share the Calendar" downloads a calendar file (.ics) of the upcoming ones only.
 
 ## Running it on your computer
 
