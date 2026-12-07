@@ -154,6 +154,14 @@
     </section>
 
     <section id="airports" class="section airports">
+      <div class="lunch" id="lunch" hidden>
+        <div class="section-heading">
+          <h3>Lunch Runs</h3>
+          <p>Fields with somewhere to eat, nearest to Brackett first.</p>
+        </div>
+        <div class="lunch-grid" id="lunchGrid"></div>
+        <p class="fineprint">Hours change. Call ahead before you fly.</p>
+      </div>
       <div class="section-heading">
         <h3>Top 15 Airports Within 50 Miles of 91767</h3>
         <p>Sorted by distance from the ZIP centroid.</p>
@@ -986,11 +994,83 @@
       }
     }
 
+    /* ---------- lunch runs ---------- */
+    // The list lives in data/lunch-runs.json. While it is empty the whole block stays out of sight.
+    function buildLunchLink(href, text) {
+      const a = document.createElement("a");
+      a.className = "text-cta";
+      a.href = href;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.textContent = text;
+      const note = document.createElement("span");
+      note.className = "sr-only";
+      note.textContent = " (opens in a new tab)";
+      a.appendChild(note);
+      return a;
+    }
+
+    function buildLunchCard(card) {
+      const article = document.createElement("article");
+      article.className = "event-card lunch-card";
+
+      const h4 = document.createElement("h4");
+      h4.textContent = card.name;
+      if (card.code) {
+        const ident = document.createElement("span");
+        ident.className = "lunch-ident";
+        ident.textContent = card.code;
+        h4.appendChild(document.createTextNode(" "));
+        h4.appendChild(ident);
+      }
+      article.appendChild(h4);
+
+      const meta = [card.where, card.city].filter(Boolean).join(" \u2022 ");
+      if (meta) article.appendChild(notePara("card-meta", meta));
+
+      card.restaurants.forEach(function(place) {
+        const p = document.createElement("p");
+        p.className = "card-body lunch-place";
+        const strong = document.createElement("strong");
+        strong.textContent = place.name;
+        p.appendChild(strong);
+        if (place.note) {
+          const note = document.createElement("span");
+          note.textContent = place.note;
+          p.appendChild(document.createTextNode(" "));
+          p.appendChild(note);
+        }
+        article.appendChild(p);
+        if (place.link) article.appendChild(buildLunchLink(place.link, place.linkText));
+      });
+      if (card.link) article.appendChild(buildLunchLink(card.link, card.linkText));
+      return article;
+    }
+
+    async function loadLunch() {
+      const block = document.getElementById("lunch");
+      const grid = document.getElementById("lunchGrid");
+      if (!block || !grid || !Core || typeof Core.lunchRuns !== "function") return;
+      let cards = [];
+      try {
+        const r = await fetch("data/lunch-runs.json", { cache: "no-store" });
+        if (r.ok) {
+          const home = Core.STATIONS && Core.STATIONS.KPOC;
+          cards = Core.lunchRuns(await r.json(), home);
+        }
+      } catch { /* no list, no block */ }
+      if (!cards.length) return;
+      emptyOut(grid);
+      cards.forEach(function(card) { grid.appendChild(buildLunchCard(card)); });
+      block.hidden = false;
+    }
+
     select.addEventListener("change", paintField);
     refreshBtn.addEventListener("click", function() { loadWeather(); });
     paintWeather();
     loadWeather();
     loadEvents();
+    loadLunch();
     // The tick only re-reads the clock: a report turns OLD on time without a new request.
     setInterval(function() { if (!document.hidden) paintWeather(); }, 15000);
     // No requests while the tab is in the background. Catch up when it comes back.

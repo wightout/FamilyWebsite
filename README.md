@@ -28,6 +28,26 @@ A visitor's browser contacts those two weather hosts directly. No keys and no ac
 
 Events live in `data/events.json`. Write the date as `Saturday, Mar 22, 2026` (the weekday is optional). The page sorts them itself: an event moves to "Past events" the day after it happens, and when nothing is coming up the page says so. "Share the Calendar" downloads a calendar file (.ics) of the upcoming ones only.
 
+## Lunch runs
+
+Airports with somewhere to eat live in `data/lunch-runs.json`. While that list is empty the "Lunch Runs" block does not show at all. Each entry looks like this:
+
+```json
+{
+  "code": "KCNO",
+  "name": "Chino Airport",
+  "city": "Chino, CA",
+  "lat": 33.9748,
+  "lon": -117.6365,
+  "link": "https://example.org/airport",
+  "restaurants": [
+    { "name": "Cafe name", "link": "https://example.org/cafe", "description": "One line about it." }
+  ]
+}
+```
+
+The page works out the distance and direction from Brackett from `lat` and `lon` (use the FAA airport record) and lists the nearest field first. Leave them out and the card still shows, without a distance. Links must start with `https://` or they are dropped. An airport with no name, or with no named place to eat, is left out.
+
 ## Running it on your computer
 
 The page loads its data files over the network, so opening `index.html` straight from the disk does not work. Start a small web server in this folder:
